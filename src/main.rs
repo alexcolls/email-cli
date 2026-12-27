@@ -12,7 +12,7 @@ use anyhow::{Context, Result, anyhow, bail, ensure};
 use clap::{Parser, Subcommand};
 use nostr_sdk::prelude::{Keys, ToBech32};
 
-use crate::mail::{Draft, Recipient, View};
+use crate::mail::{Draft, Recipient, Reply, View};
 use crate::net::{Delivery, Failure, Net};
 use crate::store::{Address, Outgoing, Store};
 
@@ -56,6 +56,13 @@ enum Command {
         /// npub1... for encrypted mail, or an ordinary address through a bridge
         to: Option<String>,
         subject: Option<String>,
+        body: Option<String>,
+    },
+    /// Answer a message, from the address that received it
+    Reply {
+        /// ID of the message, or the first characters of it
+        id: String,
+        /// Asked for if left out
         body: Option<String>,
     },
     /// Choose the current address by name, or part of it
@@ -110,6 +117,7 @@ async fn run(command: Command) -> Result<()> {
         Command::Inbox { address } => inbox(&net, address.as_deref()).await,
         Command::Read { id, address } => read(&net.store, &id, address.as_deref()),
         Command::Send { to, subject, body } => send(&net, to, subject, body).await,
+        Command::Reply { id, body } => reply(&net, &id, body).await,
         Command::Use { address } => {
             let address = net.store.find(Some(&address))?;
             net.store.set_current(&address)?;
@@ -287,21 +295,59 @@ fn print_headers(view: &View) {
     println!("Date: {}", view.date);
 }
 
-fn read(store: &Store, id: &str, address: Option<&str>) -> Result<()> {
-    let address = store.find(address)?;
-    let mails = store.mails(&address)?;
-    let mut found = mails.iter().filter(|(full, _)| full.starts_with(id));
-    let (_, mail) = found
+/// The only item whose ID starts with `id`.
+fn pick<T>(items: Vec<(String, T)>, id: &str) -> Result<T> {
+    let mut found = items.into_iter().filter(|(full, _)| full.starts_with(id));
+    let (_, item) = found
         .next()
         .with_context(|| format!("no message {id}, see: email inbox"))?;
     ensure!(
         found.next().is_none(),
         "several messages start with {id}, type more of the ID"
     );
-    let view = View::new(mail, &store.bridges()?);
+    Ok(item)
+}
+
+fn read(store: &Store, id: &str, address: Option<&str>) -> Result<()> {
+    let address = store.find(address)?;
+    let mail = pick(store.mails(&address)?, id)?;
+    let view = View::new(&mail, &store.bridges()?);
     print_headers(&view);
     println!("To: {}\n\n{}", view.to, view.body);
     Ok(())
+}
+
+fn ask_body(body: Option<String>) -> Result<String> {
+    if let Some(body) = body {
+        return Ok(body);
+    }
+    if stdin().is_terminal() {
+        say(
+            BLUE,
+            "📝 Message (press Ctrl+D on an empty line when done):",
+        );
+    }
+    let mut body = String::new();
+    stdin().read_to_string(&mut body)?;
+    Ok(body)
+}
+
+async fn reply(net: &Net, id: &str, body: Option<String>) -> Result<()> {
+    // The current address may be another one than the one that got the message.
+    let mut mails = Vec::new();
+    for address in net.store.addresses()? {
+        for (id, mail) in net.store.mails(&address)? {
+            mails.push((id, (address.clone(), mail)));
+        }
+    }
+    let (address, mail) = pick(mails, id)?;
+    let keys = net.store.keys(&address)?;
+    let reply = Reply::new(&mail, &net.store.bridges()?)?;
+    println!("From: {}", address.name);
+    println!("To: {}", reply.to);
+    println!("Subject: {}", reply.subject);
+    let body = ask_body(body)?;
+    post(net, &keys, &reply.to, &reply.subject, &body, &reply.thread).await
 }
 
 async fn send(
@@ -315,48 +361,43 @@ async fn send(
     let to = to.map_or_else(|| ask("To: "), Ok)?;
     let recipient: Recipient = to.parse()?;
     let subject = subject.map_or_else(|| ask("Subject: "), Ok)?;
-    let body = match body {
-        Some(body) => body,
-        None => {
-            if stdin().is_terminal() {
-                say(
-                    BLUE,
-                    "📝 Message (press Ctrl+D on an empty line when done):",
-                );
-            }
-            let mut body = String::new();
-            stdin().read_to_string(&mut body)?;
-            body
-        }
-    };
+    let body = ask_body(body)?;
+    post(net, &keys, &recipient, &subject, &body, &[]).await
+}
 
-    let npub = address.npub();
-    let (receiver, from, to, bridged) = match recipient {
-        Recipient::Native(key) => (
-            key,
-            format!("{npub}@nostr"),
-            format!("{}@nostr", store::npub(&key)),
-            false,
-        ),
-        Recipient::Bridged(to) => {
+/// Encrypt a message and deliver it, or leave it in the outbox.
+async fn post(
+    net: &Net,
+    keys: &Keys,
+    recipient: &Recipient,
+    subject: &str,
+    body: &str,
+    thread: &[String],
+) -> Result<()> {
+    let npub = store::npub(&keys.public_key());
+    let to = recipient.to_string();
+    let (receiver, from, bridged) = match recipient {
+        Recipient::Native(key) => (*key, format!("{npub}@nostr"), false),
+        Recipient::Bridged(_) => {
             let bridge = &net.config.bridge;
             say(
                 YELLOW,
                 &format!("⚠️  {to} is ordinary email: the bridge {bridge} can read this message"),
             );
             let key = net.bridge_key(bridge).await?;
-            (key, format!("{npub}@{bridge}"), to, true)
+            (key, format!("{npub}@{bridge}"), true)
         }
     };
     let draft = Draft {
         from: &from,
         to: &to,
-        subject: &subject,
-        body: &body,
+        subject,
+        body,
+        thread,
     };
     let out = Outgoing {
         to: receiver,
-        wrap: draft.seal(&keys, receiver, bridged)?,
+        wrap: draft.seal(keys, receiver, bridged)?,
     };
 
     say(BLUE, "📤 Sending...");

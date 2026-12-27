@@ -4,6 +4,7 @@
 //! a kind 1301 event, encrypted to one recipient with a NIP-59 gift wrap.
 
 use std::collections::HashMap;
+use std::fmt;
 use std::str::FromStr;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -20,6 +21,9 @@ pub const EMAIL_KIND: Kind = Kind::Custom(1301);
 /// must stay under the 64 KiB limit of NIP-44.
 const MAX_EVENT_SIZE: usize = 32 * 1024;
 
+/// Most messages of a conversation that a reply refers to.
+const MAX_THREAD: usize = 10;
+
 /// Known bridge keys and the domain each one belongs to.
 pub type Bridges = HashMap<PublicKey, String>;
 
@@ -29,6 +33,15 @@ pub enum Recipient {
     Native(PublicKey),
     /// An ordinary email address, reached through a bridge.
     Bridged(String),
+}
+
+impl fmt::Display for Recipient {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Native(key) => write!(f, "{}@nostr", npub(key)),
+            Self::Bridged(address) => f.write_str(address),
+        }
+    }
 }
 
 impl FromStr for Recipient {
@@ -62,6 +75,8 @@ pub struct Draft<'a> {
     pub to: &'a str,
     pub subject: &'a str,
     pub body: &'a str,
+    /// Message IDs of the conversation, the one being answered last.
+    pub thread: &'a [String],
 }
 
 impl Draft<'_> {
@@ -74,14 +89,19 @@ impl Draft<'_> {
         let subject = clean_line(self.subject);
         // Message-ID and Date are set here because the defaults would reveal
         // the name of this computer.
-        let mime = MessageBuilder::new()
+        let mut message = MessageBuilder::new()
             .message_id(format!("{id}@{domain}"))
             .date(Date::new(i64::try_from(now.as_secs())?))
             .from(self.from)
             .to(self.to)
             .subject(subject.as_str())
-            .text_body(self.body)
-            .write_to_string()?;
+            .text_body(self.body);
+        if let Some(answered) = self.thread.last() {
+            message = message
+                .in_reply_to(answered.as_str())
+                .references(self.thread);
+        }
+        let mime = message.write_to_string()?;
 
         let mut tags = vec![
             Tag::custom("p", [receiver.to_hex()]),
@@ -104,6 +124,79 @@ impl Draft<'_> {
             size.div_ceil(1024)
         );
         Ok(GiftWrapBuilder::new(receiver, rumor).finalize(keys)?)
+    }
+}
+
+/// Where the answer to a message goes, and what ties it to the original.
+#[derive(Debug)]
+pub struct Reply {
+    pub to: Recipient,
+    pub subject: String,
+    pub thread: Vec<String>,
+}
+
+impl Reply {
+    pub fn new(mail: &Mail, bridges: &Bridges) -> Result<Self> {
+        ensure!(
+            !mail.is_pending(),
+            "this message is not downloaded yet, run: email inbox"
+        );
+        let view = View::new(mail, bridges);
+        if let Some(warning) = view.warning {
+            // The answer would go to the key that signed, not to whom the
+            // message claims to be from.
+            bail!(
+                "not answered: this message {warning}. To write to whoever signed it, use: \
+                 email send {}@nostr",
+                npub(&mail.sender)
+            );
+        }
+        let parsed = MessageParser::default()
+            .parse(mail.mime.as_bytes())
+            .unwrap_or_default();
+        let to = if bridges.contains_key(&mail.sender) {
+            let first = |list: Option<mail_parser::AddressList<'_>>| {
+                list?.first()?.address().map(str::to_owned)
+            };
+            first(parsed.reply_to())
+                .or_else(|| first(parsed.from()))
+                .or_else(|| mail.tag("mail-from").map(str::to_owned))
+                .context("this message does not say who to answer")?
+                .parse()?
+        } else {
+            Recipient::Native(mail.sender)
+        };
+
+        // These are written into headers as they are, so let nothing through
+        // that could end a header and start another one.
+        let is_safe = |id: &str| {
+            (1..=250).contains(&id.len())
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_graphic() && !matches!(b, b'<' | b'>'))
+        };
+        let mut thread = Vec::new();
+        if let Some(id) = parsed.message_id().filter(|id| is_safe(id)) {
+            if let Some(earlier) = parsed.references() {
+                thread.extend(earlier.iter().filter(|id| is_safe(id)).map(str::to_owned));
+            }
+            thread.push(id.to_owned());
+            thread.drain(..thread.len().saturating_sub(MAX_THREAD));
+        }
+
+        let is_reply = view
+            .subject
+            .get(..3)
+            .is_some_and(|start| start.eq_ignore_ascii_case("re:"));
+        Ok(Self {
+            to,
+            subject: if is_reply {
+                view.subject
+            } else {
+                format!("Re: {}", view.subject)
+            },
+            thread,
+        })
     }
 }
 
@@ -232,4 +325,74 @@ pub fn clean(text: &str) -> String {
 
 pub fn clean_line(text: &str) -> String {
     clean(text).replace(['\n', '\t'], " ").trim().to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mail(sender: PublicKey, mime: &str) -> Mail {
+        Mail {
+            sender,
+            sent: 0,
+            tags: Vec::new(),
+            mime: mime.replace('\n', "\r\n"),
+        }
+    }
+
+    #[test]
+    fn reply_goes_to_the_right_place_and_keeps_the_thread() {
+        let (me, bridge) = (Keys::generate(), Keys::generate().public_key());
+        let bridges = Bridges::from([(bridge, "bridge.example".to_owned())]);
+        let mime = "From: Bob <bob@example.com>\nReply-To: Team <team@example.com>\n\
+                    Subject: RE: Lunch\nMessage-ID: <two@example.com>\n\
+                    References: <one@example.com>\n\nhi";
+        let reply = Reply::new(&mail(bridge, mime), &bridges).unwrap();
+        assert_eq!(reply.to, Recipient::Bridged("team@example.com".to_owned()));
+        assert_eq!(reply.subject, "RE: Lunch");
+        assert_eq!(reply.thread, ["one@example.com", "two@example.com"]);
+
+        let draft = Draft {
+            from: "me@bridge.example",
+            to: &reply.to.to_string(),
+            subject: &reply.subject,
+            body: "yes",
+            thread: &reply.thread,
+        };
+        let receiver = Keys::generate();
+        let wrap = draft.seal(&me, receiver.public_key(), true).unwrap();
+        let sent = open(&receiver, &wrap).unwrap().mime;
+        assert!(
+            sent.contains("In-Reply-To: <two@example.com>\r\n"),
+            "{sent}"
+        );
+        assert!(
+            sent.contains("<one@example.com>") && sent.contains("References: "),
+            "{sent}"
+        );
+
+        // The same message from anyone else is a forgery.
+        let forged = Reply::new(&mail(me.public_key(), mime), &bridges).unwrap_err();
+        assert!(forged.to_string().contains("not verified"), "{forged}");
+    }
+
+    #[test]
+    fn hostile_message_ids_do_not_reach_the_reply() {
+        let bridge = Keys::generate().public_key();
+        let bridges = Bridges::from([(bridge, "bridge.example".to_owned())]);
+        let long = "x".repeat(300);
+        for id in ["a b@x", "a\n Bcc: eve@x", "a\u{1b}[31m@x", "ñ@x", "", &long] {
+            let mime = format!("From: b@example.com\nMessage-ID: <{id}>\n\nhi");
+            let reply = Reply::new(&mail(bridge, &mime), &bridges).unwrap();
+            assert!(reply.thread.is_empty(), "{id:?} gave {:?}", reply.thread);
+        }
+        let many: String = (0..50).map(|n| format!(" <{n}@x>")).collect();
+        let mime = format!(
+            "From: b@example.com\nMessage-ID: <last@x>\nReferences:{many} <bad id@x>\n\nhi"
+        );
+        let thread = Reply::new(&mail(bridge, &mime), &bridges).unwrap().thread;
+        assert_eq!(thread.len(), MAX_THREAD);
+        assert_eq!(thread.last().unwrap(), "last@x");
+        assert!(thread.iter().all(|id| !id.contains(' ')), "{thread:?}");
+    }
 }

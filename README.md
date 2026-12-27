@@ -85,6 +85,7 @@ Send a message, and check for replies:
 email send npub1...@nostr "Lunch" "Is Friday good?"
 email inbox
 email read 25307de3
+email reply 25307de3 "Yes, at noon"
 ```
 
 **Back up your address** with `email export`. Nobody can reset it for you: if you lose the private

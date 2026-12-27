@@ -321,6 +321,54 @@ async fn exported_key_restores_the_address() {
 }
 
 #[tokio::test]
+async fn reply_answers_the_signer_from_the_address_that_got_the_mail() {
+    let relay = free_relay().await;
+    let url = relay.url().await;
+    let (alice, bob) = tokio::join!(User::new("alice", &url), User::new("bob", &url));
+    let (alice_npub, bob_npub) = (alice.npub().await, bob.npub().await);
+    alice.ok(&["send", &bob_npub, "Lunch", "Friday?"]).await;
+    let id = |inbox: String| {
+        let line = inbox.lines().find_map(|l| l.strip_prefix("ID: "));
+        line.unwrap().to_owned()
+    };
+    let first = id(bob.ok(&["inbox"]).await);
+
+    // Another address is the current one now. It must not be the one to answer.
+    bob.ok(&["create", "other"]).await;
+    let out = bob.run_with(&["reply", &first], "Yes, at noon").await;
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{text}");
+    assert!(text.contains(&format!("To: {alice_npub}@nostr")), "{text}");
+    let answer = alice.read_only_message().await;
+    assert!(
+        answer.contains(&format!("From: {bob_npub}@nostr")),
+        "{answer}"
+    );
+    assert!(answer.contains("Subject: Re: Lunch\n") && answer.contains("Yes, at noon"));
+
+    // An answer to the answer does not pile up "Re:".
+    let second = id(alice.ok(&["inbox"]).await);
+    alice.ok(&["reply", &second, "Good"]).await;
+    let inbox = bob.ok(&["inbox", "bob"]).await;
+    assert!(inbox.contains("Subject: Re: Lunch\n") && !inbox.contains("Re: Re:"));
+
+    // Nothing is sent to whoever pretends to be someone else.
+    let mime = "From: boss@example.com\r\nSubject: urgent\r\n\r\npay";
+    let to = alice.keys().await.public_key();
+    let forged = email(&Keys::generate(), to, vec![], mime);
+    let forged_id = forged.id.to_hex();
+    relay.add_event(forged).await.unwrap();
+    alice.ok(&["inbox"]).await;
+    let out = alice.run(&["reply", &forged_id, "ok"]).await;
+    let errors = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success() && errors.contains("not answered"),
+        "{errors}"
+    );
+    assert!(!alice.run(&["reply", "zzzz", "ok"]).await.status.success());
+}
+
+#[tokio::test]
 async fn inbox_warns_while_only_direct_mail_arrives() {
     let relay = free_relay().await;
     let bob = User::new("bob", &relay.url().await).await;
