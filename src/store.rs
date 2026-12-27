@@ -11,6 +11,7 @@ use anyhow::{Context, Result, bail, ensure};
 use nostr_sdk::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::gmail::Login;
 use crate::mail::Bridges;
 
 /// Gift wrap timestamps are randomized up to two days back, so every sync has
@@ -23,6 +24,10 @@ pub struct Config {
     pub discovery: Vec<RelayUrl>,
     pub bridge: String,
     pub tor: Option<SocketAddr>,
+    /// The user's own Google OAuth client, an ID and a secret, for Gmail.
+    pub gmail: Option<(String, String)>,
+    /// Where Google's services are, when not at Google: only for tests.
+    pub google: Option<String>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -49,7 +54,8 @@ pub fn npub(key: &PublicKey) -> String {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Mail {
     /// Key that signed the message. Verified before the mail is stored.
-    pub sender: PublicKey,
+    /// `None` for mail from the user's Gmail account, which Gmail checked.
+    pub sender: Option<PublicKey>,
     pub sent: u64,
     pub tags: Vec<Vec<String>>,
     /// Empty until the encrypted blob of a large message was downloaded.
@@ -96,7 +102,7 @@ impl Store {
         let store = Self {
             dir: dir.to_owned(),
         };
-        for sub in ["", "keys", "mail", "outbox", "bridges"] {
+        for sub in ["", "keys", "mail", "outbox", "bridges", "gmail"] {
             make_dir(&store.dir.join(sub))?;
         }
         Ok(store)
@@ -125,6 +131,8 @@ impl Store {
                 .collect()
         };
         let tor = get("TOR_SOCKS", "");
+        let (id, secret) = (get("GMAIL_CLIENT_ID", ""), get("GMAIL_CLIENT_SECRET", ""));
+        let google = get("GOOGLE_API", "");
         let config = Config {
             relays: relays(
                 "RELAYS",
@@ -140,8 +148,17 @@ impl Store {
                 .then(|| tor.parse())
                 .transpose()
                 .context("TOR_SOCKS must look like 127.0.0.1:9050")?,
+            gmail: (!id.is_empty() && !secret.is_empty()).then_some((id, secret)),
+            google: (!google.is_empty()).then_some(google),
         };
         ensure!(!config.relays.is_empty(), "RELAYS is empty");
+        // It gets the Gmail login, so plain HTTP only to a test server here.
+        ensure!(
+            config.google.as_ref().is_none_or(|url| {
+                url.starts_with("https://") || url.starts_with("http://127.0.0.1:")
+            }),
+            "GOOGLE_API must start with https://"
+        );
         ensure!(
             config
                 .bridge
@@ -211,8 +228,31 @@ impl Store {
                 fs::remove_dir_all(dir)?;
             }
         }
+        self.set_gmail(address, None)?;
         fs::remove_file(self.key_path(address))?;
         Ok(())
+    }
+
+    fn gmail_path(&self, address: &Address) -> PathBuf {
+        self.dir.join("gmail").join(address.pubkey.to_hex())
+    }
+
+    /// The Gmail account linked to `address`, if any.
+    pub fn gmail(&self, address: &Address) -> Result<Option<Login>> {
+        read_optional(&self.gmail_path(address))?
+            .map(|json| serde_json::from_str(&json).context("the saved Gmail login is damaged"))
+            .transpose()
+    }
+
+    pub fn set_gmail(&self, address: &Address, login: Option<&Login>) -> Result<()> {
+        let path = self.gmail_path(address);
+        match login {
+            Some(login) => write(&path, &serde_json::to_string(login)?),
+            None => match fs::remove_file(path) {
+                Err(e) if e.kind() != ErrorKind::NotFound => Err(e.into()),
+                _ => Ok(()),
+            },
+        }
     }
 
     pub fn set_mailbox(&self, address: &Address, mailbox: &[RelayUrl]) -> Result<()> {
@@ -290,8 +330,8 @@ impl Store {
         self.mail_dir(address).join(id).with_extension("json")
     }
 
-    pub fn is_known(&self, address: &Address, id: &EventId) -> bool {
-        self.mail_path(address, &id.to_hex()).exists()
+    pub fn is_known(&self, address: &Address, id: &str) -> bool {
+        self.mail_path(address, id).exists()
     }
 
     /// Remember a wrap that can never be read, so it is not tried again.

@@ -40,7 +40,7 @@ impl OnlyMyMail {
         if wrap.kind != Kind::GiftWrap || !mine {
             return WritePolicyResult::reject(Blocked, "only mail for the owner of this relay");
         }
-        if !self.store.is_known(&self.address, &wrap.id) {
+        if !self.store.is_known(&self.address, &wrap.id.to_hex()) {
             let Ok(mail) = mail::open(&self.keys, wrap) else {
                 return WritePolicyResult::reject(Invalid, "not a readable email");
             };
@@ -244,7 +244,7 @@ mod tests {
         assert!(accepted(&good).await);
         let saved = store.mails(&address).unwrap();
         assert_eq!(saved.len(), 1, "saved before the receipt");
-        assert_eq!(saved[0].1.sender, alice.public_key());
+        assert_eq!(saved[0].1.sender, Some(alice.public_key()));
         assert!(accepted(&good).await, "a retry gets a receipt too");
         assert_eq!(store.mails(&address).unwrap().len(), 1);
 

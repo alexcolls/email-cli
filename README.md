@@ -12,8 +12,9 @@ Nobody issues it, so nobody can suspend it or take it away. Messages are encrypt
 recipient, signed by the sender, and carried by independent servers that cannot read them.
 
 > **Status:** early version. Mail between `npub` addresses and direct delivery over Tor have
-> been tested on the public network. Exchange with ordinary email, such as Gmail, has not been
-> tested end to end yet. The code has not had an independent security audit.
+> been tested on the public network. Through the default bridge, a message to Gmail arrived (in
+> spam) and a reply from Gmail did not. Linking a Gmail account is tested against a stand-in for
+> Google, not yet against Google itself. The code has not had an independent security audit.
 
 ## Features
 
@@ -24,6 +25,10 @@ recipient, signed by the sender, and carried by independent servers that cannot 
 - **Several relays at once.** Mail still arrives if one of them is down.
 - **Direct delivery.** Receive mail straight on your computer, through a Tor onion address.
 - **Bridge to ordinary email,** for people who do not use Nostr.
+- **Gmail, if you want it.** Link your Gmail account to read it here and send ordinary email from
+  it, without a bridge.
+- **For AI agents.** `email mcp` lets agents check, read and send mail through the Model Context
+  Protocol.
 - **Outbox.** Mail that cannot be delivered yet is kept and tried again.
 
 ## How it works
@@ -43,6 +48,7 @@ flowchart LR
 | Relays | By default | Only the recipient |
 | Direct, over Tor | The recipient runs `email serve` and you have set `TOR_SOCKS` | Only the recipient |
 | Bridge | The recipient has an ordinary email address | The bridge and the recipient's email provider |
+| Gmail | You linked a Gmail account, and the recipient has an ordinary email address | Google and the recipient's email provider |
 
 Mail that goes through a bridge is neither private nor decentralized. [SECURITY.md](SECURITY.md)
 explains what each party can see.
@@ -87,6 +93,9 @@ email inbox
 email read 25307de3
 email reply 25307de3 "Yes, at noon"
 ```
+
+To read and send Gmail here, see [Gmail](docs/usage.md#gmail). To let AI agents use email, see
+[AI agents](docs/usage.md#ai-agents).
 
 **Back up your address** with `email export`. Nobody can reset it for you: if you lose the private
 key, the address and its mail are gone. See [Backup and restore](docs/usage.md#backup-and-restore).

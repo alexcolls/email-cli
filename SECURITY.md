@@ -18,6 +18,7 @@ This applies to mail between `npub` addresses, unless noted.
 | The recipient's relays | The recipient's key, the size of the message, when it arrives, and the IP address of whoever sends or collects it | Content, subject, sender's key |
 | Relays used for lookups: the discovery relays and your own | Your key and which relays you use. When you send, whose relays you look up. Your IP address | Content, subject |
 | A bridge, for ordinary email | The whole message, both addresses, and your IP address when its key is looked up | |
+| Google, if you linked Gmail | Everything sent and received through Gmail | Mail between `npub` addresses |
 | File servers, for large incoming messages | An encrypted file, who uploaded it, and your IP address | Content, your key |
 | Anyone | Your key's list of relays, and your onion address while you use `email serve` | |
 
@@ -70,3 +71,5 @@ Setting `TOR_SOCKS` hides your IP address from all of them.
 3. Confirm an `npub` with its owner through another channel before you send anything important.
 4. Use separate addresses for things that should not be linked. Without Tor, relays can still link
    them by your IP address.
+5. If an AI agent uses `email mcp`, have its app ask you before it sends anything, or use
+   `--read-only`. A message can contain instructions meant for the agent.

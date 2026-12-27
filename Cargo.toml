@@ -25,7 +25,8 @@ rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs"] 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["io-util", "macros", "process", "rt-multi-thread", "signal", "sync", "time"] }
-ureq = { version = "3", features = ["socks-proxy"] }
+ureq = { version = "3", features = ["json", "socks-proxy"] }
+rmcp = { version = "3.16", default-features = false, features = ["server", "transport-io", "macros"] }
 
 [profile.dev]
 debug = "line-tables-only"

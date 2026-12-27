@@ -326,7 +326,7 @@ impl Net {
 
         let mut new = 0;
         for wrap in wraps {
-            if self.store.is_known(address, &wrap.id) {
+            if self.store.is_known(address, &wrap.id.to_hex()) {
                 continue;
             }
             match mail::open(&keys, &wrap) {
@@ -378,7 +378,8 @@ impl Net {
         let common = BLOB_SERVERS.map(str::to_owned).to_vec();
         let mut blob = find_blob(self.http()?, common, hash.clone()).await?;
         if blob.is_none() {
-            let lists = self.lists(mail.sender, &[Kind::BlossomServerList]).await?;
+            let sender = mail.sender.context("no sender to ask")?;
+            let lists = self.lists(sender, &[Kind::BlossomServerList]).await?;
             let servers = lists
                 .values()
                 .flat_map(|e| e.tags.iter())
@@ -424,8 +425,14 @@ impl Net {
     }
 
     fn http(&self) -> Result<ureq::Agent> {
+        self.http_agent(true)
+    }
+
+    /// Answers come back whatever their status, so that their errors can be read.
+    pub fn http_agent(&self, https_only: bool) -> Result<ureq::Agent> {
         let mut config = ureq::Agent::config_builder()
-            .https_only(true)
+            .https_only(https_only)
+            .http_status_as_error(false)
             .max_redirects(0)
             .timeout_global(Some(Duration::from_secs(60)));
         if let Some(tor) = self.config.tor {

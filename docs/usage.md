@@ -6,9 +6,11 @@
 - [Sending mail](#sending-mail)
 - [Reading mail](#reading-mail)
 - [Ordinary email](#ordinary-email)
+- [Gmail](#gmail)
 - [Using Tor](#using-tor)
 - [Settings](#settings)
 - [Scripting](#scripting)
+- [AI agents](#ai-agents)
 - [Troubleshooting](#troubleshooting)
 
 ## Commands
@@ -22,9 +24,11 @@
 | `email current` | | Show the current address |
 | `email inbox [ADDRESS]` | `check` | Download new mail and list all messages |
 | `email read <ID> [ADDRESS]` | `show` | Read a message |
-| `email send [TO] [SUBJECT] [BODY]` | `compose` | Send a message from the current address |
+| `email send [--from ADDRESS] [TO] [SUBJECT] [BODY]` | `compose` | Send a message, from the current address unless `--from` names another |
 | `email reply <ID> [BODY]` | | Answer a message, from the address that received it |
+| `email gmail [ADDRESS] [--unlink]` | | Link a Gmail account to an address, or unlink it |
 | `email serve [--direct-only]` | | Receive mail directly over Tor while it runs |
+| `email mcp [--read-only]` | | Let AI agents use email, see [AI agents](#ai-agents) |
 | `email export [ADDRESS]` | | Print the private key of an address |
 | `email delete <ADDRESS> [--yes]` | `del`, `rm` | Delete an address, its key and its mail |
 | `email clear [--yes]` | | Delete all addresses, keys and mail |
@@ -195,12 +199,59 @@ run by a third party.
 The bridge's operator may have to approve your address before it forwards your mail. Email CLI
 cannot see whether a bridge forwarded a message or dropped it.
 
-Exchange with ordinary email has not been tested end to end yet. Send yourself a test message
-before you rely on it.
+In a test through `uid.ovh`, a message sent to Gmail arrived in its spam folder, and a reply from
+Gmail never arrived. Send yourself a test message before you rely on it. To avoid the bridge,
+[link a Gmail account](#gmail).
 
 To use another bridge, set `BRIDGE_DOMAIN`. You can also run your own with
 [nostr-mail-server](https://github.com/nogringo/nostr-mail-server). For that you need at
 least a domain, a public IPv4 address and an open port 25.
+
+## Gmail
+
+You can link your Gmail account to an address. Then:
+
+- `email inbox` also shows the newest 50 messages of your Gmail inbox, marked `(via Gmail)`.
+- Mail that you send or reply to ordinary addresses leaves from your Gmail address, not through the
+  bridge.
+- Mail to `npub1...` addresses still goes over Nostr, encrypted.
+
+Google can read everything you send and receive through Gmail, as with any Gmail.
+
+### Set up a Google app, once
+
+Gmail only lets in programs that are registered with Google, so you register your own. It is free.
+
+1. Open the [Google Cloud console](https://console.cloud.google.com/) and create a project.
+2. Under **APIs & Services → Library**, enable the **Gmail API**.
+3. Set up the **OAuth consent screen**: choose **External**, and add your Gmail address as a test
+   user.
+4. Under **Credentials**, create an **OAuth client ID** of type **Desktop app**.
+5. Put its ID and secret in `~/.config/email-cli/.env`:
+
+   ```bash
+   GMAIL_CLIENT_ID=1234-abcd.apps.googleusercontent.com
+   GMAIL_CLIENT_SECRET=GOCSPX-...
+   ```
+
+### Link and unlink
+
+```bash
+email gmail             # link it to the current address
+email gmail work        # link it to the address named work
+email gmail --unlink    # unlink it, and take back the access
+```
+
+`email gmail` opens Google's page in your browser, or prints a link to open. Email CLI asks only to
+read and send mail, so it cannot delete messages or change settings.
+
+While your Google app is in testing, Google ends the access after 7 days, and `email inbox` says
+so. Run `email gmail` again, or set the app's publishing status to **In production**. Google then
+warns that the app is not verified, which is expected for an app that only you use.
+
+The access is saved in `~/.config/email-cli/gmail/`, readable only by you. Anyone who copies it can
+read and send your Gmail until you unlink it, or remove the access at
+<https://myaccount.google.com/permissions>.
 
 ## Using Tor
 
@@ -261,7 +312,9 @@ cp .env.sample ~/.config/email-cli/.env
 | `RELAYS` | `wss://relay.primal.net` `wss://nos.lol` `wss://nostr.mom` | Relays that hold your mail until you read it. Use two to four, run by different people |
 | `DISCOVERY_RELAYS` | `wss://purplepag.es` `wss://indexer.coracle.social` `wss://relay.damus.io` | Where addresses announce their relays, and where others look them up |
 | `BRIDGE_DOMAIN` | `uid.ovh` | Bridge to ordinary email |
-| `TOR_SOCKS` | empty | Tor's SOCKS address and port, such as `127.0.0.1:9050`. Empty means no Tor |
+| `TOR_SOCKS` | empty | Tor's SOCKS address and port, such as `127.0.0.1:9050`. Empty means no Tor. Gmail is reached through it too |
+| `GMAIL_CLIENT_ID` | empty | ID of your own Google app, for [Gmail](#gmail) |
+| `GMAIL_CLIENT_SECRET` | empty | Its secret |
 
 Separate relays with spaces or commas.
 
@@ -288,6 +341,45 @@ collects mail that is still waiting on the old ones.
   `email import work < key.txt`.
 - **Separate data:** set `EMAIL_DIR` to keep a script's addresses apart from your own.
 
+## AI agents
+
+`email mcp` lets AI agents use email through the
+[Model Context Protocol](https://modelcontextprotocol.io). The agent's app starts it when needed,
+so you only register it once. In Claude Code:
+
+```bash
+claude mcp add email -- email mcp
+```
+
+Other apps, such as Claude Desktop or Cursor, take an entry like this in their MCP settings:
+
+```json
+{
+  "mcpServers": {
+    "email": { "command": "email", "args": ["mcp"] }
+  }
+}
+```
+
+If the app cannot find `email`, use its full path, which `command -v email` prints.
+
+| Tool | What it does | With `--read-only` |
+|------|--------------|--------------------|
+| `list_addresses` | Lists your addresses | Yes |
+| `check_inbox` | Downloads new mail and lists the messages of an address | Yes |
+| `read_message` | Reads one message | Yes |
+| `send_message` | Sends a message, from the current address or another one | No |
+| `reply_to_message` | Answers a message, from the address that received it | No |
+| `create_address` | Creates an address | No |
+
+Agents cannot export keys, delete anything, link Gmail or run `email serve`. Each tool runs the
+`email` command with your settings and data folder. To give an agent addresses of its own, set
+`EMAIL_DIR` for it, for example `claude mcp add email -e EMAIL_DIR=$HOME/agent-mail -- email mcp`.
+
+> **Anyone can email you, and an agent that reads the message may follow instructions in it.**
+> Email CLI marks what senders wrote as untrusted, but that does not stop every agent. Have your
+> app ask you before each `send_message` and `reply_to_message`, or use `email mcp --read-only`.
+
 ## Troubleshooting
 
 | Problem | What to do |
@@ -298,6 +390,9 @@ collects mail that is still waiting on the old ones.
 | `... is not reachable` in the inbox | One relay is down. The others still work, and it is checked again next time |
 | `the recipient has not published a mailbox yet` | The address is new or has never been online. Your message stays in the outbox |
 | `the recipient only takes direct mail` | Set `TOR_SOCKS` to reach them |
+| `set GMAIL_CLIENT_ID and GMAIL_CLIENT_SECRET first` | Follow [Set up a Google app, once](#set-up-a-google-app-once) |
+| `Access blocked` on Google's page | Add your Gmail address as a test user of your Google app |
+| `cannot log in to Gmail` | The access ended or was removed. Run `email gmail` |
 | `the recipient is offline` | They only take direct mail. Your message stays in the outbox |
 | `the message is too large` | Shorten it to less than about 32 KB |
 | `not answered: this message ...` | The sender is not verified. Check who it is before you write to them |
