@@ -4,7 +4,7 @@ Email from the command line, without an email provider.
 
 **Website:** <https://alexcolls.github.io/email-cli/>
 
-[![Version](https://img.shields.io/badge/version-0.2.0-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.3.0-blue.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 Your address is a key pair that you create on your own computer, such as `npub1...@nostr`.
