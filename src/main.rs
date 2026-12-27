@@ -68,6 +68,9 @@ enum Command {
         to: Option<String>,
         subject: Option<String>,
         body: Option<String>,
+        /// Show who it would go to, and how, without sending it
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Answer a message, from the address that received it
     Reply {
@@ -75,6 +78,9 @@ enum Command {
         id: String,
         /// Asked for if left out
         body: Option<String>,
+        /// Show who it would go to, and how, without sending it
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Choose the current address by name, or part of it
     #[command(alias = "set")]
@@ -167,8 +173,12 @@ async fn run(command: Option<Command>, no_gmail: bool) -> Result<()> {
             to,
             subject,
             body,
-        } => send(&net, from.as_deref(), to, subject, body).await,
-        Command::Reply { id, body } => reply(&net, &id, body).await,
+            dry_run,
+        } => {
+            let from = net.store.find(from.as_deref())?;
+            send(&net, &from, to, subject, body, dry_run).await
+        }
+        Command::Reply { id, body, dry_run } => reply(&net, &id, body, dry_run).await,
         Command::Use { address } => {
             let address = net.store.find(Some(&address))?;
             net.store.set_current(&address)?;
@@ -401,7 +411,25 @@ fn ask_body(body: Option<String>) -> Result<String> {
     Ok(body)
 }
 
-async fn reply(net: &Net, id: &str, body: Option<String>) -> Result<()> {
+/// How a message to `recipient` would go, for a dry run.
+fn show_route(net: &Net, address: &Address, recipient: &Recipient) -> Result<()> {
+    if let Recipient::Bridged(to) = recipient {
+        match net.store.gmail(address)? {
+            Some(login) => println!("Through: Gmail, from {}", login.email),
+            None => say(
+                YELLOW,
+                &format!(
+                    "⚠️  {to} is ordinary email: the bridge {} can read this message",
+                    net.config.bridge
+                ),
+            ),
+        }
+    }
+    say(BLUE, "Not sent: this is a dry run");
+    Ok(())
+}
+
+async fn reply(net: &Net, id: &str, body: Option<String>, dry_run: bool) -> Result<()> {
     // The current address may be another one than the one that got the message.
     let mut mails = Vec::new();
     for address in net.store.addresses()? {
@@ -414,6 +442,9 @@ async fn reply(net: &Net, id: &str, body: Option<String>) -> Result<()> {
     println!("From: {}", address.name);
     println!("To: {}", reply.to);
     println!("Subject: {}", reply.subject);
+    if dry_run {
+        return show_route(net, &address, &reply.to);
+    }
     let body = ask_body(body)?;
     post(
         net,
@@ -428,17 +459,23 @@ async fn reply(net: &Net, id: &str, body: Option<String>) -> Result<()> {
 
 async fn send(
     net: &Net,
-    from: Option<&str>,
+    address: &Address,
     to: Option<String>,
     subject: Option<String>,
     body: Option<String>,
+    dry_run: bool,
 ) -> Result<()> {
-    let address = net.store.find(from)?;
     let to = to.map_or_else(|| ask("To: "), Ok)?;
     let recipient: Recipient = to.parse()?;
     let subject = subject.map_or_else(|| ask("Subject: "), Ok)?;
+    if dry_run {
+        println!("From: {}", address.name);
+        println!("To: {recipient}");
+        println!("Subject: {}", mail::clean_line(&subject));
+        return show_route(net, address, &recipient);
+    }
     let body = ask_body(body)?;
-    post(net, &address, &recipient, &subject, &body, &[]).await
+    post(net, address, &recipient, &subject, &body, &[]).await
 }
 
 /// Send through Gmail when it is linked and the recipient uses ordinary

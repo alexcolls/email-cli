@@ -720,6 +720,29 @@ async fn gmail_receives_and_sends_ordinary_email() {
             .contains("Hello from Gmail")
     );
 
+    // A dry run says who it goes to, and how, and sends nothing.
+    let dry = |args: &'static [&'static str]| bob.ok(args);
+    let out = dry(&["reply", "18c0ffee", "Thanks", "--dry-run"]).await;
+    assert!(
+        out.contains("From: bob\nTo: carol.team@example.com\nSubject: Re: Hello\n")
+            && out.contains("Through: Gmail, from me@gmail.test"),
+        "{out}"
+    );
+    let to_dave = &[
+        "--no-gmail",
+        "send",
+        "--dry-run",
+        "dave@example.com",
+        "Plans",
+    ];
+    let out = dry(to_dave).await;
+    assert!(
+        out.contains("To: dave@example.com\nSubject: Plans\n")
+            && out.contains("the bridge bridge.invalid can read this message"),
+        "{out}"
+    );
+    assert!(google.sent.lock().unwrap().is_empty());
+
     // Left out, nothing of it shows, is answered or sends, on the command line or to an agent.
     for (args, hidden) in [(&["list"][..], "gmail.test"), (&["inbox"], "Carol")] {
         let shown = bob.ok(&[&["--no-gmail"], args].concat()).await;

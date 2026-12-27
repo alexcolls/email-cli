@@ -45,8 +45,8 @@ linking work as they do there.
 | `email current` | | Show the current address |
 | `email inbox [ADDRESS]` | `check` | Download new mail and list all messages |
 | `email read <ID> [ADDRESS]` | `show` | Read a message |
-| `email send [--from ADDRESS] [TO] [SUBJECT] [BODY]` | `compose` | Send a message, from the current address unless `--from` names another |
-| `email reply <ID> [BODY]` | | Answer a message, from the address that received it |
+| `email send [--from ADDRESS] [--dry-run] [TO] [SUBJECT] [BODY]` | `compose` | Send a message, from the current address unless `--from` names another |
+| `email reply <ID> [BODY] [--dry-run]` | | Answer a message, from the address that received it |
 | `email gmail [ADDRESS] [--unlink]` | | Link a Gmail account to an address, or unlink it |
 | `email serve [--direct-only]` | | Receive mail directly over Tor while it runs |
 | `email mcp [--read-only]` | | Let AI agents use email, see [AI agents](#ai-agents) |
@@ -143,6 +143,9 @@ email send npub1...@nostr "Report" < report.txt
 ```
 
 Messages are plain text. The limit is about 32 KB, including headers.
+
+`--dry-run` shows who a message would go to, and whether a bridge or Gmail would carry it, without
+sending it. It works for `email reply` too.
 
 ### Replying
 
