@@ -515,6 +515,11 @@ async fn bad_input_is_rejected_and_keys_are_private() {
     assert!(!alice.run(&["create", "alice"]).await.status.success());
     assert!(!alice.run(&["create", "../x"]).await.status.success());
 
+    // The inbox needs a terminal: in a script, no command is a mistake.
+    let out = alice.run(&[]).await;
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("Usage: email"));
+
     let mode = |p: PathBuf| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
     let key = alice.keys().await.public_key().to_hex();
     assert_eq!(mode(alice.dir.clone()), 0o700);

@@ -6,12 +6,13 @@ mod mcp;
 mod net;
 mod serve;
 mod store;
+mod tui;
 
 use std::io::{IsTerminal, Read, Write, stderr, stdin, stdout};
 use std::process::{ExitCode, Stdio};
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, Parser, Subcommand};
 use nostr_sdk::prelude::{Keys, Timestamp, ToBech32};
 
 use crate::mail::{Draft, Recipient, Reply, View};
@@ -24,11 +25,13 @@ const YELLOW: &str = "33";
 const BLUE: &str = "34";
 
 /// Decentralized email. Your address is a key that only you hold.
+///
+/// Without a command, it opens your inbox on the full screen.
 #[derive(Parser)]
-#[command(name = "email", version, arg_required_else_help = true)]
+#[command(name = "email", version)]
 struct Cli {
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
     /// Leave Gmail out: its mail is not fetched, shown or answered, and nothing is sent through it
     #[arg(long, global = true)]
     no_gmail: bool,
@@ -119,6 +122,10 @@ enum Command {
 #[tokio::main]
 async fn main() -> ExitCode {
     let Cli { command, no_gmail } = Cli::parse();
+    if command.is_none() && !(stdin().is_terminal() && stdout().is_terminal()) {
+        eprint!("{}", Cli::command().render_help());
+        return ExitCode::from(2);
+    }
     match run(command, no_gmail).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -129,11 +136,16 @@ async fn main() -> ExitCode {
     }
 }
 
-async fn run(command: Command, no_gmail: bool) -> Result<()> {
-    if let Command::Mcp { read_only } = command {
+async fn run(command: Option<Command>, no_gmail: bool) -> Result<()> {
+    if let Some(Command::Mcp { read_only }) = command {
         return mcp::run(read_only, no_gmail).await;
     }
     let store = Store::open(no_gmail)?;
+    let Some(command) = command else {
+        // Ctrl+C ends a command that the inbox runs, not the inbox.
+        tokio::spawn(async { while tokio::signal::ctrl_c().await.is_ok() {} });
+        return tokio::task::spawn_blocking(|| tui::run(store)).await?;
+    };
     ensure!(
         !no_gmail
             || !matches!(

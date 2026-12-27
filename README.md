@@ -27,6 +27,7 @@ recipient, signed by the sender, and carried by independent servers that cannot 
 - **Bridge to ordinary email,** for people who do not use Nostr.
 - **Gmail, if you want it.** Link your Gmail account to read it here and send ordinary email from
   it, without a bridge.
+- **An inbox on the full screen.** Type `email` to read, write and reply without remembering IDs.
 - **For AI agents.** `email mcp` lets agents check, read and send mail through the Model Context
   Protocol.
 - **Outbox.** Mail that cannot be delivered yet is kept and tried again.

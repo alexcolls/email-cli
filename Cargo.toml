@@ -19,12 +19,14 @@ bitcoin_hashes = "1"
 clap = { version = "4", features = ["derive"] }
 mail-builder = "2"
 mail-parser = "1"
+ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
 nostr-sdk = { version = "0.45.7", features = ["local-relay"] }
 nostr = { version = "0.45.11", features = ["nip44", "nip59", "os-rng"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["io-util", "macros", "process", "rt-multi-thread", "signal", "sync", "time"] }
+unicode-width = "0.2"
 ureq = { version = "3", features = ["json", "socks-proxy"] }
 rmcp = { version = "3.16", default-features = false, features = ["server", "transport-io", "macros"] }
 

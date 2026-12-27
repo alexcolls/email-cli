@@ -19,6 +19,7 @@ disk, does its work and exits. Only `email serve` keeps running.
 | File | Responsibility |
 |------|----------------|
 | `src/main.rs` | Commands, prompts and output |
+| `src/tui.rs` | The inbox screen. It reads the saved mail, and runs the commands for the rest |
 | `src/gmail.rs` | Gmail: Google's login for desktop programs, the inbox and sending |
 | `src/mcp.rs` | The MCP server. Each tool runs one of the commands |
 | `src/mail.rs` | Addresses, composing, encrypting, decrypting, sender checks and safe display |
