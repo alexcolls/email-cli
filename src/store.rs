@@ -168,7 +168,7 @@ impl Store {
         )
     }
 
-    pub fn create(&self, name: &str) -> Result<Address> {
+    pub fn add(&self, name: &str, keys: &Keys) -> Result<Address> {
         let mut list = self.addresses()?;
         ensure!(
             !name.is_empty()
@@ -181,7 +181,9 @@ impl Store {
             !list.iter().any(|a| a.name == name),
             "you already have an address named {name}"
         );
-        let keys = Keys::generate();
+        if let Some(same) = list.iter().find(|a| a.pubkey == keys.public_key()) {
+            bail!("you already have this address, it is named {}", same.name);
+        }
         let address = Address {
             name: name.to_owned(),
             pubkey: keys.public_key(),

@@ -1,5 +1,6 @@
 //! End to end: the real program against a relay on this computer.
 
+use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -12,6 +13,7 @@ const BRIDGE: &str = "bridge.invalid";
 struct User {
     dir: PathBuf,
     relay: String,
+    discovery: String,
 }
 
 impl Drop for User {
@@ -21,31 +23,49 @@ impl Drop for User {
 }
 
 impl User {
-    async fn new(name: &str, relay: &RelayUrl) -> Self {
+    /// A computer without any address yet.
+    fn empty(relay: &RelayUrl, discovery: &RelayUrl) -> Self {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let user = Self {
+        Self {
             dir: std::env::temp_dir().join(format!("email-cli-{}-{n}", std::process::id())),
             relay: relay.to_string(),
-        };
+            discovery: discovery.to_string(),
+        }
+    }
+
+    async fn new(name: &str, relay: &RelayUrl) -> Self {
+        let user = Self::empty(relay, relay);
         let out = user.ok(&["create", name]).await;
         assert!(!out.contains("Nobody can write to it"), "{out}");
         user
     }
 
     async fn run(&self, args: &[&str]) -> Output {
+        self.run_with(args, "").await
+    }
+
+    async fn run_with(&self, args: &[&str], input: &str) -> Output {
         let mut command = Command::new(env!("CARGO_BIN_EXE_email"));
         command
             .args(args)
             .env("EMAIL_DIR", &self.dir)
             .env("EMAIL_RELAYS", &self.relay)
-            .env("EMAIL_DISCOVERY_RELAYS", &self.relay)
+            .env("EMAIL_DISCOVERY_RELAYS", &self.discovery)
             .env("EMAIL_BRIDGE_DOMAIN", BRIDGE)
             .env("EMAIL_TOR_SOCKS", "")
-            .stdin(Stdio::null());
-        tokio::task::spawn_blocking(move || command.output().unwrap())
-            .await
-            .unwrap()
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let input = input.to_owned();
+        tokio::task::spawn_blocking(move || {
+            let mut child = command.spawn().unwrap();
+            // Fails if the program ended without reading, which is fine.
+            let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
+            child.wait_with_output().unwrap()
+        })
+        .await
+        .unwrap()
     }
 
     async fn ok(&self, args: &[&str]) -> String {
@@ -257,6 +277,47 @@ async fn outbox_keeps_mail_until_the_relay_is_back() {
     assert!(inbox.contains("Sent 1 queued message(s)"), "{inbox}");
     assert!(bob.read_only_message().await.contains("but here"));
     assert!(!alice.ok(&["inbox"]).await.contains("queued"));
+}
+
+#[tokio::test]
+async fn exported_key_restores_the_address() {
+    let (old, new) = tokio::join!(free_relay(), free_relay());
+    let (old_url, new_url) = (old.url().await, new.url().await);
+    let (alice, bob) = tokio::join!(User::new("alice", &old_url), User::new("bob", &old_url));
+    let npub = bob.npub().await;
+    alice.ok(&["send", &npub, "one", "before the move"]).await;
+    let key = bob.ok(&["export"]).await;
+
+    // Another computer with other relays: it has to find the mail on the old one.
+    let moved = User::empty(&new_url, &old_url);
+    let out = moved.run_with(&["import", "bob"], &key).await;
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{text}");
+    assert!(
+        text.contains(&npub) && text.contains("1 message(s), 1 new"),
+        "{text}"
+    );
+    assert!(!text.contains(key.trim()), "the key was printed");
+    assert!(moved.read_only_message().await.contains("before the move"));
+
+    // New mail must go to the relay of this computer.
+    alice.ok(&["send", &npub, "two", "after the move"]).await;
+    assert!(moved.ok(&["inbox"]).await.contains("2 message(s), 1 new"));
+    assert!(bob.ok(&["inbox"]).await.contains("1 message(s), 1 new"));
+
+    let again = moved.run_with(&["import", "copy"], &key).await;
+    let errors = String::from_utf8_lossy(&again.stderr).into_owned();
+    assert!(errors.contains("already have this address"), "{errors}");
+    for bad in ["", "nsec1wrong", &npub] {
+        let out = moved.run_with(&["import", "bad"], bad).await;
+        let errors = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(errors.contains("not a valid private key"), "{errors}");
+        assert!(bad.is_empty() || !errors.contains(bad), "{errors}");
+    }
+    let out = moved.run_with(&["import", key.trim()], &key).await;
+    let errors = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(errors.contains("looks like a private key"), "{errors}");
+    assert_eq!(moved.ok(&["list"]).await.lines().count(), 1);
 }
 
 #[tokio::test]

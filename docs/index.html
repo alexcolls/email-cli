@@ -198,6 +198,7 @@ footer span{margin-right:auto;display:inline-flex;align-items:center;min-height:
       <dt>read</dt><dd>Open a message</dd>
       <dt>serve</dt><dd>Receive directly over Tor</dd>
       <dt>export</dt><dd>Print your private key</dd>
+      <dt>import</dt><dd>Restore an address from its key</dd>
     </dl>
     <p class="small"><a href="https://github.com/alexcolls/email-cli/blob/main/docs/usage.md#commands">All commands</a></p>
   </div>
@@ -238,7 +239,7 @@ Date: 2026-12-27 16:40 UTC
 <section class="band know"><div class="in">
   <h2>Know this before you rely on it</h2>
   <ul>
-    <li><h3>You hold the only key</h3><p>Nobody can reset it. If you lose it, the address and its mail are gone, so back up the data folder.</p></li>
+    <li><h3>You hold the only key</h3><p>Nobody can reset it. If you lose it, the address and its mail are gone, so make a backup with <code>email export</code>.</p></li>
     <li><h3>A stolen key exposes old mail</h3><p>Whoever has your key can read every message to you that relays still hold. The key on your disk is not encrypted.</p></li>
     <li><h3>Plain text, up to about 32 KB</h3><p>You cannot send attachments yet. Received ones are only counted.</p></li>
     <li><h3>Relays may drop old mail</h3><p>They do not promise to store it forever. Check your inbox regularly.</p></li>

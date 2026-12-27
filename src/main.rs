@@ -8,7 +8,7 @@ mod store;
 use std::io::{IsTerminal, Read, Write, stderr, stdin, stdout};
 use std::process::ExitCode;
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use clap::{Parser, Subcommand};
 use nostr_sdk::prelude::{Keys, ToBech32};
 
@@ -33,6 +33,11 @@ struct Cli {
 enum Command {
     /// Create a new address
     Create {
+        /// Your own name for it, never shown to others. Asked for if left out
+        name: Option<String>,
+    },
+    /// Restore an address from its private key, which is asked for
+    Import {
         /// Your own name for it, never shown to others. Asked for if left out
         name: Option<String>,
     },
@@ -100,6 +105,7 @@ async fn run(command: Command) -> Result<()> {
     let net = Net::new(store, config);
     match command {
         Command::Create { name } => create(&net, name).await,
+        Command::Import { name } => import(&net, name).await,
         Command::List => list(&net.store),
         Command::Inbox { address } => inbox(&net, address.as_deref()).await,
         Command::Read { id, address } => read(&net.store, &id, address.as_deref()),
@@ -127,13 +133,16 @@ async fn run(command: Command) -> Result<()> {
     }
 }
 
-async fn create(net: &Net, name: Option<String>) -> Result<()> {
+fn choose_name(name: Option<String>) -> Result<String> {
     let name = match name {
         Some(name) => name,
         None => ask("Name for this address (leave empty for a random one): ")?,
     };
-    let name = if name.is_empty() { random_name() } else { name };
-    let address = net.store.create(&name)?;
+    Ok(if name.is_empty() { random_name() } else { name })
+}
+
+async fn create(net: &Net, name: Option<String>) -> Result<()> {
+    let address = net.store.add(&choose_name(name)?, &Keys::generate())?;
     say(GREEN, "✅ Address created");
     show(net, &address);
     if let Err(e) = net.publish_mailbox(&address, &net.config.relays).await {
@@ -147,6 +156,32 @@ async fn create(net: &Net, name: Option<String>) -> Result<()> {
         "💾 Only this computer has its private key. Back it up with: email export",
     );
     Ok(())
+}
+
+async fn import(net: &Net, name: Option<String>) -> Result<()> {
+    // Never an argument: those end up in the shell history and process list.
+    ensure!(
+        !name.as_ref().is_some_and(|n| n.starts_with("nsec1")),
+        "this looks like a private key, not a name. Run \"email import\" and paste the key when \
+         asked. Your shell may have saved the command you just typed, so remove it from the history"
+    );
+    let key = ask("Private key (nsec1...): ")?;
+    let keys = Keys::parse(&key).map_err(|_| anyhow!("this is not a valid private key"))?;
+    let name = choose_name(name)?;
+
+    // Mail may wait on relays that another app or computer announced. Look
+    // them up before saving anything, because `inbox` announces RELAYS instead.
+    let mut before = net.mailbox(keys.public_key()).await?;
+    before.retain(|r| !r.is_onion());
+    let address = net.store.add(&name, &keys)?;
+    // If it stays empty, `inbox` announces RELAYS even when they are the same.
+    // That also removes the onion address of another computer.
+    if before != net.config.relays {
+        net.store.set_mailbox(&address, &before)?;
+    }
+    say(GREEN, "✅ Address imported");
+    show(net, &address);
+    inbox(net, Some(&name)).await
 }
 
 fn show(net: &Net, address: &Address) {

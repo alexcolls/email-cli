@@ -5,6 +5,35 @@ All notable changes to Email CLI will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-27
+
+Pre-release. Email CLI is now a decentralized mail client, rewritten in Rust. An address is a key
+pair that you create yourself, and messages travel encrypted through independent Nostr relays.
+
+Exchange with ordinary email, such as Gmail, has not been tested end to end yet. macOS has not been
+tested, and the code has not had an independent security audit.
+
+### Added
+- Encrypted and signed mail between `npub` addresses, in the Nostr Mail format
+- Warnings for messages whose sender does not match the key that signed them
+- `email serve` to receive mail directly over Tor, with `--direct-only` to leave out public relays
+- `email export` and `email import` to back up and restore an address
+- Bridge to ordinary email, `uid.ovh` by default. The bridge can read those messages
+- Outbox for mail that cannot be delivered yet
+- `TOR_SOCKS` setting to send everything through Tor
+- User guide, architecture reference, security policy and website
+- MIT license file
+
+### Changed
+- `install.sh` builds the program from source. It needs Rust 1.98 or newer and a C compiler
+- `email delete` and `email clear` ask for confirmation, because they delete private keys
+- Data is stored in `~/.config/email-cli`. The old `~/.config/tempmail` is not read or changed
+
+### Removed
+- **Breaking:** temporary addresses from 1secmail.com, whose service no longer works
+- **Breaking:** sending through your own SMTP account
+- The need for `curl`, `jq` and `python3`
+
 ## [0.1.0] - 2025-10-02
 
 ### Added

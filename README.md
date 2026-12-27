@@ -4,7 +4,7 @@ Email from the command line, without an email provider.
 
 **Website:** <https://alexcolls.github.io/email-cli/>
 
-[![Version](https://img.shields.io/badge/version-0.1.0-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.2.0-blue.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 Your address is a key pair that you create on your own computer, such as `npub1...@nostr`.
@@ -87,8 +87,8 @@ email inbox
 email read 25307de3
 ```
 
-**Back up your address.** Nobody can reset it for you: if you lose the private key, the address
-and its mail are gone. See [Backup and restore](docs/usage.md#backup-and-restore).
+**Back up your address** with `email export`. Nobody can reset it for you: if you lose the private
+key, the address and its mail are gone. See [Backup and restore](docs/usage.md#backup-and-restore).
 
 ## Documentation
 
@@ -105,7 +105,6 @@ and its mail are gone. See [Backup and restore](docs/usage.md#backup-and-restore
   only counted.
 - Sent messages are not kept.
 - There is no spam filter.
-- An exported key cannot be imported again yet. Back up the data folder instead.
 - Relays do not promise to store mail forever, so check your inbox regularly.
 
 ## Development
