@@ -54,6 +54,9 @@ enum Command {
     /// Send a message. Asks for anything you leave out
     #[command(alias = "compose")]
     Send {
+        /// Address to send from, the current one if left out
+        #[arg(long)]
+        from: Option<String>,
         /// npub1... for encrypted mail, or an ordinary address through a bridge
         to: Option<String>,
         subject: Option<String>,
@@ -125,7 +128,12 @@ async fn run(command: Command) -> Result<()> {
         Command::List => list(&net.store),
         Command::Inbox { address } => inbox(&net, address.as_deref()).await,
         Command::Read { id, address } => read(&net.store, &id, address.as_deref()),
-        Command::Send { to, subject, body } => send(&net, to, subject, body).await,
+        Command::Send {
+            from,
+            to,
+            subject,
+            body,
+        } => send(&net, from.as_deref(), to, subject, body).await,
         Command::Reply { id, body } => reply(&net, &id, body).await,
         Command::Use { address } => {
             let address = net.store.find(Some(&address))?;
@@ -385,11 +393,12 @@ async fn reply(net: &Net, id: &str, body: Option<String>) -> Result<()> {
 
 async fn send(
     net: &Net,
+    from: Option<&str>,
     to: Option<String>,
     subject: Option<String>,
     body: Option<String>,
 ) -> Result<()> {
-    let address = net.store.find(None)?;
+    let address = net.store.find(from)?;
     let to = to.map_or_else(|| ask("To: "), Ok)?;
     let recipient: Recipient = to.parse()?;
     let subject = subject.map_or_else(|| ask("Subject: "), Ok)?;

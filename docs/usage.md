@@ -23,7 +23,7 @@
 | `email current` | | Show the current address |
 | `email inbox [ADDRESS]` | `check` | Download new mail and list all messages |
 | `email read <ID> [ADDRESS]` | `show` | Read a message |
-| `email send [TO] [SUBJECT] [BODY]` | `compose` | Send a message from the current address |
+| `email send [--from ADDRESS] [TO] [SUBJECT] [BODY]` | `compose` | Send a message, from the current address unless `--from` names another |
 | `email reply <ID> [BODY]` | | Answer a message, from the address that received it |
 | `email gmail [ADDRESS] [--unlink]` | | Link a Gmail account to an address, or unlink it |
 | `email serve [--direct-only]` | | Receive mail directly over Tor while it runs |
