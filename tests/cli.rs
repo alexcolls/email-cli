@@ -288,6 +288,10 @@ async fn exported_key_restores_the_address() {
     alice.ok(&["send", &npub, "one", "before the move"]).await;
     let key = bob.ok(&["export"]).await;
 
+    // Relay lists are dated to the second, and of two with the same date a relay
+    // may keep either one.
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+
     // Another computer with other relays: it has to find the mail on the old one.
     let moved = User::empty(&new_url, &old_url);
     let out = moved.run_with(&["import", "bob"], &key).await;
@@ -302,8 +306,10 @@ async fn exported_key_restores_the_address() {
 
     // New mail must go to the relay of this computer.
     alice.ok(&["send", &npub, "two", "after the move"]).await;
-    assert!(moved.ok(&["inbox"]).await.contains("2 message(s), 1 new"));
-    assert!(bob.ok(&["inbox"]).await.contains("1 message(s), 1 new"));
+    let inbox = moved.ok(&["inbox"]).await;
+    assert!(inbox.contains("2 message(s), 1 new"), "{inbox}");
+    let inbox = bob.ok(&["inbox"]).await;
+    assert!(inbox.contains("1 message(s), 1 new"), "{inbox}");
 
     let again = moved.run_with(&["import", "copy"], &key).await;
     let errors = String::from_utf8_lossy(&again.stderr).into_owned();
