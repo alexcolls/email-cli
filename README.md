@@ -1,192 +1,129 @@
-# 📧 Email CLI - Decentralized Email
+# Email CLI
 
-A command-line tool for email without a provider. Your address is a key pair that you
-create yourself, so nobody issues it and nobody can take it away.
+Email from the command line, without an email provider.
 
 [![Version](https://img.shields.io/badge/version-0.1.0-blue.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](#license)
 
+Your address is a key pair that you create on your own computer, such as `npub1...@nostr`.
+Nobody issues it, so nobody can suspend it or take it away. Messages are encrypted for the
+recipient, signed by the sender, and carried by independent servers that cannot read them.
+
+> **Status:** early version. Mail between `npub` addresses and direct delivery over Tor have
+> been tested on the public network. Exchange with ordinary email, such as Gmail, has not been
+> tested end to end yet. The code has not had an independent security audit.
+
 ## Features
 
-✨ **Create addresses** - No account, no sign-up  
-🔒 **Encrypted mail** - Relays store it but cannot read it or see who sent it  
-✅ **Verified senders** - Every message is signed, and forged senders are flagged  
-🧅 **Direct delivery** - Receive straight to your computer over Tor (optional)  
-🌉 **Ordinary email** - Exchange mail with Gmail and others through a bridge  
-📤 **Outbox** - Mail that cannot be delivered yet is kept and tried again  
-📋 **Several addresses** - Store and switch between them
+- **No account.** Create as many addresses as you like, with no sign-up.
+- **End-to-end encryption** between `npub` addresses.
+- **Verified senders.** The sender shown is the key that signed the message. Forged `From`
+  headers are flagged.
+- **Several relays at once.** Mail still arrives if one of them is down.
+- **Direct delivery.** Receive mail straight on your computer, through a Tor onion address.
+- **Bridge to ordinary email,** for people who do not use Nostr.
+- **Outbox.** Mail that cannot be delivered yet is kept and tried again.
+
+## How it works
+
+Email CLI uses the [Nostr Mail](https://nogringo.github.io/nostr-mail/protocol) format: a
+standard email message, encrypted, signed and sent through [Nostr](https://nostr.com) relays.
+
+```mermaid
+flowchart LR
+    S["Sender"] -->|"encrypted"| R["Relays"] -->|"encrypted"| N["npub recipient"]
+    S -->|"encrypted, over Tor"| N
+    S -->|"encrypted"| B["Bridge"] -->|"readable"| G["Gmail and others"]
+```
+
+| Route | When it is used | Who can read the message |
+|-------|-----------------|--------------------------|
+| Relays | By default | Only the recipient |
+| Direct, over Tor | The recipient runs `email serve` and you have set `TOR_SOCKS` | Only the recipient |
+| Bridge | The recipient has an ordinary email address | The bridge and the recipient's email provider |
+
+Mail that goes through a bridge is neither private nor decentralized. [SECURITY.md](SECURITY.md)
+explains what each party can see.
 
 ## Installation
 
-1. Clone or copy the repository:
-```bash
-cd ~/labs
-git clone <repo-url> email-cli
-cd email-cli
-```
+You need:
 
-2. Run the install script. It needs [Rust](https://rustup.rs) 1.98 or newer and a C compiler,
-and builds the command into `~/.local/bin`:
+- Linux. The installer also supports macOS, but this has not been tested.
+- [Rust](https://rustup.rs) 1.98 or newer, and a C compiler.
+- Optional: Tor, to receive mail directly or hide your IP address.
+
 ```bash
+git clone https://github.com/alexcolls/email-cli.git
+cd email-cli
 ./install.sh
 ```
 
-The defaults work without any configuration. To change relays, the bridge or Tor, copy the
-sample and edit it:
-```bash
-mkdir -pm 700 ~/.config/email-cli
-cp .env.sample ~/.config/email-cli/.env
+The first build takes a few minutes. The command is installed as `~/.local/bin/email`.
+
+To update, run `git pull` and then `./install.sh` again. To uninstall, delete
+`~/.local/bin/email`. Your keys and mail stay in `~/.config/email-cli` until you delete them.
+
+## Quick start
+
+Create an address. The name is only for you:
+
+```console
+$ email create work
+✅ Address created
+📧 work
+   npub1rct0...jkc2dd@nostr
+   npub1rct0...jkc2dd@uid.ovh (for ordinary email)
+💾 Only this computer has its private key. Back it up with: email export
 ```
 
-## Usage
+Send a message, and check for replies:
 
-### Create an address
 ```bash
-email create
-```
-
-You'll be prompted for a name, or press Enter for a random one. The name is only for you.
-The address that you give to others looks like `npub1...@nostr`.
-
-### Back up your private key
-```bash
-email export
-```
-
-⚠️ Only your computer has this key. If you lose it, the address and its mail are gone for good.
-Anyone who gets it can read your mail and write as you.
-
-### List your addresses
-```bash
-email list
-```
-
-### Check inbox
-```bash
+email send npub1...@nostr "Lunch" "Is Friday good?"
 email inbox
+email read 25307de3
 ```
 
-Or check a specific address:
+**Back up your address.** Nobody can reset it for you: if you lose the private key, the address
+and its mail are gone. See [Backup and restore](docs/usage.md#backup-and-restore).
+
+## Documentation
+
+| Document | Contents |
+|----------|----------|
+| [User guide](docs/usage.md) | All commands, settings, backups, Tor, scripting and troubleshooting |
+| [Security](SECURITY.md) | What is protected, what is not, and how to report a vulnerability |
+| [Architecture](docs/architecture.md) | Message format, delivery, storage and code layout |
+| [Changelog](CHANGELOG.md) | Version history |
+
+## Limitations
+
+- Messages are plain text, up to about 32 KB. Attachments cannot be sent, and received ones are
+  only counted.
+- Sent messages are not kept.
+- There is no spam filter.
+- An exported key cannot be imported again yet. Back up the data folder instead.
+- Relays do not promise to store mail forever, so check your inbox regularly.
+
+## Development
+
 ```bash
-email inbox work
+cargo build --locked
+cargo test --locked
+cargo clippy --all-targets --locked
+cargo fmt --check
 ```
 
-### Read a message
-```bash
-email read <id>
-```
-
-### Send an email
-
-**Interactive mode:**
-```bash
-email send
-```
-You'll be prompted for recipient, subject, and body.
-
-**Quick send:**
-```bash
-email send npub1...@nostr "Hello!" "How are you?"
-```
-
-**Multi-line body:**
-```bash
-email send npub1...@nostr "My Subject"
-# Then type your message and press Ctrl+D when done
-```
-
-### Write to Gmail and other ordinary addresses
-```bash
-email send friend@example.com "Hello!" "How are you?"
-```
-This goes through a bridge, `uid.ovh` by default. **The bridge can read these messages**, and its
-operator has to approve your address before you can send through it. For mail in the other
-direction, give people the `npub1...@uid.ovh` address that `email create` shows.
-
-### Receive directly over Tor
-```bash
-email serve
-```
-While this runs, others can deliver straight to your computer and no relay stores the message.
-It needs `tor` installed, and senders need `TOR_SOCKS` set. Everyone else still reaches you
-through relays, unless you add `--direct-only`. That option also stops mail from the bridge.
-
-### Set the current address
-```bash
-email use work
-```
-
-### Show the current address
-```bash
-email current
-```
-
-### Delete an address, its private key and its mail
-```bash
-email delete work
-```
-
-### Delete everything
-```bash
-email clear
-```
-
-## Commands Reference
-
-| Command | Alias | Description |
-|---------|-------|-------------|
-| `create` | - | Create a new address |
-| `list` | `ls` | List your addresses |
-| `inbox` | `check` | Check for new mail |
-| `read` | `show` | Read a message by its ID |
-| `send` | `compose` | Send a message |
-| `use` | `set` | Choose the current address (supports partial match) |
-| `current` | - | Show the current address |
-| `serve` | - | Receive directly over Tor |
-| `export` | - | Print the private key, to back it up |
-| `delete` | `del`, `rm` | Delete an address, its key and its mail |
-| `clear` | - | Delete all addresses, keys and mail |
-| `help` | `-h`, `--help` | Show help message |
-
-## How It Works
-
-Messages use the [Nostr Mail](https://nogringo.github.io/nostr-mail/protocol) format: an ordinary
-email, encrypted and signed, carried by independent [Nostr](https://nostr.com) relays.
-
-| Route | Who can see what |
-|-------|------------------|
-| Relays (default) | The recipient's key, your IP address and the time. Not the content or the sender |
-| Relays through Tor (`TOR_SOCKS`) | The same, without your IP address |
-| Direct (`email serve`) | No third party stores the message |
-| Bridge (ordinary email) | The bridge reads the whole message |
-
-## Data Storage
-
-Everything is in `~/.config/email-cli/`, readable only by you:
-- `keys/` - Your private keys, not encrypted
-- `addresses.json`, `current` - Your addresses, and the one in use
-- `mail/`, `outbox/` - Received messages, and those waiting to be sent
-- `.env` - Settings (optional)
-
-## Notes
-
-- Messages are plain text and at most 32 KB. Attachments cannot be sent yet
-- Relays do not promise to keep mail forever, so check your inbox now and then
-
-## Version
-
-Current version: **0.1.0**
-
-See [CHANGELOG.md](CHANGELOG.md) for detailed version history and release notes.
-
-## License
-
-Free to use and modify.
+The tests run the real command against a relay on your own computer and need no internet
+connection. [Architecture](docs/architecture.md) describes the code.
 
 ## Contributing
 
-Feel free to submit issues or pull requests!
+Issues and pull requests are welcome. Before opening a pull request, run the four commands above
+and add a test for any change in behavior. Please report security problems
+[privately](SECURITY.md#reporting-a-vulnerability), not in an issue.
 
----
+## License
 
-Made with ❤️ for email that belongs to you
+MIT
