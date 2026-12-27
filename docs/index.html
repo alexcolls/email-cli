@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Email CLI: email without a provider</title>
+<meta name="description" content="A free command-line mail client. Your address is a key that you create, and your messages are encrypted and carried by independent relays.">
+<meta property="og:title" content="Email CLI: email without a provider">
+<meta property="og:description" content="Your address is a key that you create. Messages are encrypted and carried by independent relays.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://alexcolls.github.io/email-cli/">
+<link rel="canonical" href="https://alexcolls.github.io/email-cli/">
+<!-- Nothing on this page may contact another server. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23ffcd00'/%3E%3Cpath d='M5 9h22v15H5z' fill='%23fff' stroke='%231a1712' stroke-width='2'/%3E%3Cpath d='M5 9l11 9 11-9' fill='none' stroke='%231a1712' stroke-width='2'/%3E%3C/svg%3E">
+<style>
+@font-face{font-family:Archivo;src:url(archivo.woff2) format("woff2");font-weight:400 800;font-stretch:62% 125%;font-display:swap}
+:root{color-scheme:light;--yellow:#ffcd00;--deep:#f0b400;--ink:#1a1712;--blue:#1440ad;--night:#0c2a78;--red:#cf1f2e;--soft:#5b554a;--line:#1a171226;--mono:ui-monospace,"SF Mono",Menlo,Consolas,"DejaVu Sans Mono",monospace}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth}
+body{margin:0;background:#fff;color:var(--ink);font:17px/1.55 Archivo,"Helvetica Neue",Arial,sans-serif;overflow-x:clip}
+.band{padding:clamp(48px,7vw,96px) max(5vw,16px)}
+.in{max-width:1200px;margin:auto}
+h1,h2{font-weight:800;font-stretch:112%;line-height:1.05;letter-spacing:-.02em;margin:0;text-wrap:balance}
+h1{font-size:clamp(38px,4.6vw,60px)}
+h2{font-size:clamp(30px,3.6vw,44px)}
+h3{font-size:20px;line-height:1.25;margin:0 0 6px}
+p{margin:0;max-width:62ch;text-wrap:pretty}
+.lead{font-size:19px;margin-top:18px}
+a{color:inherit;text-underline-offset:3px}
+a:focus-visible,button:focus-visible,pre:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+code{font-family:var(--mono);font-size:.9em;overflow-wrap:anywhere}
+pre{margin:0;overflow-x:auto;font:14px/1.6 var(--mono)}
+
+header{background:var(--yellow);padding:14px max(5vw,16px)}
+header .in{display:flex;flex-wrap:wrap;align-items:center;gap:0 24px}
+header a{display:inline-flex;align-items:center;min-height:44px;text-decoration:none;font-weight:600}
+header a:hover{text-decoration:underline}
+header .logo{font-weight:800;font-stretch:112%;font-size:20px;margin-right:auto}
+
+.hero{background:var(--yellow);padding-top:clamp(20px,3vw,48px);padding-bottom:0}
+.hero .in{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:clamp(24px,4vw,64px);align-items:center}
+.hero svg{display:block;width:100%;height:auto;margin-bottom:-6%}
+.hero .copy{padding-bottom:clamp(48px,7vw,96px)}
+.acts{display:flex;flex-wrap:wrap;gap:12px;margin-top:28px}
+.btn{display:inline-flex;align-items:center;min-height:48px;padding:0 22px;background:var(--ink);color:#fff;border:2px solid var(--ink);border-radius:4px;font:600 17px Archivo,sans-serif;text-decoration:none;cursor:pointer}
+.btn.alt{background:none;color:var(--ink)}
+.btn:hover{background:var(--blue);border-color:var(--blue);color:#fff}
+.small{font-size:15px;margin-top:16px}
+
+.route{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:20px clamp(24px,5vw,72px);align-items:center;padding:32px 0;border-top:2px solid var(--ink)}
+.route:first-of-type{margin-top:40px}
+.route p{color:var(--soft)}
+.path{display:flex;align-items:center;list-style:none;margin:0;padding:0;font-weight:600;font-size:16px}
+.path li{flex:none;padding:12px clamp(8px,1.4vw,18px);background:var(--yellow);border-radius:4px}
+.path li.leg{flex:1;position:relative;display:grid;place-items:center;background:linear-gradient(var(--ink),var(--ink)) center/100% 2px no-repeat;padding:0;border-radius:0}
+.path svg{width:44px;height:32px;display:block}
+.path li.warn{background:var(--red);color:#fff}
+.who{margin-top:10px;font-weight:600;color:var(--ink)!important}
+
+.blue{background:var(--blue);color:#fff}
+.blue .in{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:32px clamp(24px,5vw,72px);align-items:start}
+.term{background:var(--night);border-radius:6px;padding:22px}
+.term b{color:var(--yellow);font-weight:600}
+dl{margin:28px 0 0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 20px}
+dt{font:600 15px/1.6 var(--mono)}
+dd{margin:0}
+
+.see{list-style:none;padding:0;margin:40px 0 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+.see svg{display:block;width:100%;height:auto;margin-bottom:16px}
+.see p{color:var(--soft)}
+.tor{margin-top:40px}
+
+.know{background:#f4f2ed}
+.know ul{columns:2;column-gap:clamp(24px,5vw,72px);padding:0;margin:36px 0 0;list-style:none}
+.know li{break-inside:avoid;padding-bottom:24px}
+.know p{color:var(--soft)}
+
+.get{background:var(--yellow)}
+.get ol{padding-left:1.3em;margin:28px 0 0;display:grid;gap:22px}
+.get li::marker{font-weight:800}
+.cmd{display:flex;flex-wrap:wrap;gap:12px;align-items:stretch;margin-top:10px}
+.cmd pre{flex:1 1 320px;background:#fff;border-radius:4px;padding:14px 16px}
+footer{background:var(--ink);color:#fff;padding:32px max(5vw,16px)}
+footer .in{display:flex;flex-wrap:wrap;gap:0 24px}
+footer a{display:inline-flex;align-items:center;min-height:44px}
+footer span{margin-right:auto;display:inline-flex;align-items:center;min-height:44px}
+
+@media(max-width:860px){
+ .hero .in,.route,.blue .in{grid-template-columns:minmax(0,1fr)}
+ .hero .copy{padding-bottom:0}
+ .hero svg{margin-top:8px}
+ .see{grid-template-columns:minmax(0,1fr);gap:36px}
+ .see svg{max-width:380px}
+}
+@media(max-width:600px){
+ .know ul{columns:1}
+ header .logo{flex-basis:100%}
+ header .in{gap:0 18px}
+ pre{font-size:13px}
+ .path{font-size:15px}.path svg{width:36px;height:27px}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <pattern id="air" width="48" height="48" patternUnits="userSpaceOnUse" patternTransform="skewX(-35)">
+      <rect width="48" height="48" fill="#fff"/><rect width="14" height="48" fill="#cf1f2e"/><rect x="24" width="14" height="48" fill="#1440ad"/>
+    </pattern>
+    <symbol id="sealed" viewBox="0 0 44 32"><rect x="1" y="1" width="42" height="30" rx="2" fill="#fff" stroke="#1a1712" stroke-width="2"/><path d="M2 3l20 15L42 3" fill="none" stroke="#1a1712" stroke-width="2"/><circle cx="22" cy="18" r="5.5" fill="#cf1f2e"/></symbol>
+    <symbol id="open" viewBox="0 0 44 32"><path d="M1 13L22 1l21 12v18H1z" fill="#d9d4c8" stroke="#1a1712" stroke-width="2" stroke-linejoin="round"/><path d="M8 6h28v18H8z" fill="#fff" stroke="#1a1712" stroke-width="2"/><path d="M13 11h18M13 15h12" stroke="#1a1712" stroke-width="2"/><path d="M1 13l21 12 21-12v18H1z" fill="#fff" stroke="#1a1712" stroke-width="2" stroke-linejoin="round"/></symbol>
+  </defs>
+</svg>
+
+<header><nav class="in" aria-label="Main">
+  <a class="logo" href="#top">Email CLI</a>
+  <a href="#delivery">Delivery</a>
+  <a href="#privacy">Privacy</a>
+  <a href="#install">Install</a>
+  <a href="https://github.com/alexcolls/email-cli">GitHub</a>
+</nav></header>
+
+<main id="top">
+<section class="band hero"><div class="in">
+  <div class="copy">
+    <h1>Email without an email provider</h1>
+    <p class="lead">Your address is a key that you create on your own computer. Nobody issues it, so nobody can take it away. Messages are encrypted and carried by independent relays that cannot read them.</p>
+    <div class="acts"><a class="btn" href="#install">Install Email CLI</a><a class="btn alt" href="https://github.com/alexcolls/email-cli/blob/main/docs/usage.md">Read the user guide</a></div>
+    <p class="small">Free and open source, for the Linux command line. Early version, without an independent security audit.</p>
+  </div>
+  <svg viewBox="0 0 720 520" role="img" aria-label="An airmail envelope as a relay sees it. The outside shows only the public key of the recipient and the postmarks of three relays. The sender is not shown.">
+    <g transform="rotate(-5 360 260)">
+      <path d="M52 74h640v410H52z" fill="#d99f00"/>
+      <rect x="34" y="52" width="640" height="410" rx="5" fill="url(#air)"/>
+      <rect x="52" y="70" width="604" height="374" fill="#fff"/>
+      <path d="M52 444L300 262h108l248 182z" fill="#f3f1ec"/>
+      <g font-family="Archivo,Arial,sans-serif" fill="#1a1712">
+        <text x="80" y="108" font-size="19" font-weight="700">From</text>
+        <text x="80" y="133" font-size="19" fill="#5b554a">Sealed inside</text>
+        <text x="190" y="262" font-size="19" font-weight="700">To</text>
+      </g>
+      <g font-family="ui-monospace,Menlo,Consolas,monospace" font-size="25" fill="#1440ad">
+        <text x="190" y="296" textLength="330">npub1rct0fxf4d0459js38</text>
+        <text x="190" y="330" textLength="330">0374sasj5ptvkruaznw6f7</text>
+        <text x="190" y="364" textLength="285">wd2cf0en4cxqqjkc2dd</text>
+      </g>
+      <g transform="translate(508 92)">
+        <rect width="122" height="146" fill="#1440ad"/>
+        <rect width="122" height="146" fill="none" stroke="#fff" stroke-width="9" stroke-dasharray="0 12.2" stroke-linecap="round"/>
+        <rect x="11" y="11" width="100" height="124" fill="#ffcd00"/>
+        <path d="M11 135v-34l100-46v80z" fill="#f0b400"/>
+        <g fill="none" stroke="#1a1712" stroke-width="9"><circle cx="61" cy="46" r="17"/><path d="M61 63v56M61 98h17M61 115h22"/></g>
+      </g>
+      <g fill="none" stroke="#1a1712" stroke-width="2.5" opacity=".82">
+        <circle cx="446" cy="150" r="52"/><circle cx="446" cy="150" r="33"/>
+        <circle cx="330" cy="142" r="52"/><circle cx="330" cy="142" r="33"/>
+        <circle cx="556" cy="402" r="52"/><circle cx="556" cy="402" r="33"/>
+        <path d="M498 128q14-9 28 0t28 0 28 0 28 0M500 146q14-9 28 0t28 0 28 0 28 0M498 164q14-9 28 0t28 0 28 0 28 0"/>
+      </g>
+      <defs><path id="c1" d="M407.500 150a38.500 38.500 0 1 1 77 0a38.500 38.500 0 1 1-77 0"/><path id="c2" d="M291.500 142a38.500 38.500 0 1 1 77 0a38.500 38.500 0 1 1-77 0"/><path id="c3" d="M517.500 402a38.500 38.500 0 1 1 77 0a38.500 38.500 0 1 1-77 0"/></defs>
+      <g font-family="Archivo,Arial,sans-serif" font-size="14" font-weight="700" fill="#1a1712">
+        <text><textPath href="#c1" startOffset="2">relay.primal.net</textPath></text>
+        <text><textPath href="#c2" startOffset="38">nos.lol</textPath></text>
+        <text><textPath href="#c3" startOffset="22">nostr.mom</textPath></text>
+        <g text-anchor="middle" font-size="15"><text x="446" y="148">27 Dec</text><text x="446" y="165">2026</text><text x="330" y="140">27 Dec</text><text x="330" y="157">2026</text><text x="556" y="400">27 Dec</text><text x="556" y="417">2026</text></g>
+      </g>
+    </g>
+  </svg>
+</div></section>
+
+<section class="band" id="delivery"><div class="in">
+  <h2>Three ways to deliver a message</h2>
+  <div class="route">
+    <div><h3>Through relays</h3><p>The default. Several relays, run by different people, hold the encrypted message until the recipient checks their mail. It still arrives if one is down.</p><p class="who">Only the recipient can read it.</p></div>
+    <ol class="path"><li>You</li><li class="leg"><svg role="img" aria-label="sealed"><use href="#sealed"/></svg></li><li>Relays</li><li class="leg"><svg role="img" aria-label="sealed"><use href="#sealed"/></svg></li><li>Recipient</li></ol>
+  </div>
+  <div class="route">
+    <div><h3>Straight to their computer</h3><p>While someone runs <code>email serve</code>, you can deliver directly over Tor. No relay stores the message.</p><p class="who">Only the recipient can read it.</p></div>
+    <ol class="path"><li>You</li><li class="leg"><svg role="img" aria-label="sealed, over Tor"><use href="#sealed"/></svg></li><li>Recipient</li></ol>
+  </div>
+  <div class="route">
+    <div><h3>To ordinary email</h3><p>A bridge connects your address with Gmail and others. It has to open the message to pass it on, and its operator may have to approve you first. This route has not been tested end to end yet.</p><p class="who">The bridge and the email provider can read it.</p></div>
+    <ol class="path"><li>You</li><li class="leg"><svg role="img" aria-label="sealed"><use href="#sealed"/></svg></li><li class="warn">Bridge</li><li class="leg"><svg role="img" aria-label="opened"><use href="#open"/></svg></li><li>Gmail</li></ol>
+  </div>
+</div></section>
+
+<section class="band blue"><div class="in">
+  <div>
+    <h2>Create an address and write to someone</h2>
+    <p class="lead">There is no account and no sign-up. The name, such as “work”, is only for you.</p>
+    <dl>
+      <dt>create</dt><dd>Make a new address</dd>
+      <dt>send</dt><dd>Write a message</dd>
+      <dt>inbox</dt><dd>Check for new mail</dd>
+      <dt>read</dt><dd>Open a message</dd>
+      <dt>serve</dt><dd>Receive directly over Tor</dd>
+      <dt>export</dt><dd>Print your private key</dd>
+    </dl>
+    <p class="small"><a href="https://github.com/alexcolls/email-cli/blob/main/docs/usage.md#commands">All commands</a></p>
+  </div>
+  <div class="term"><pre tabindex="0" aria-label="Example session"><b>$ email create work</b>
+✅ Address created
+📧 work
+   npub1rct0...jkc2dd@nostr
+   npub1rct0...jkc2dd@uid.ovh (for ordinary email)
+
+<b>$ email send npub18h9v...6p09l0 "Lunch" "Is Friday good?"</b>
+📤 Sending...
+✅ Sent, encrypted and stored on 3 relay(s)
+
+<b>$ email inbox</b>
+📬 Checking mail for work
+📨 1 message(s), 1 new
+
+ID: 7c41d09e
+From: npub18h9v...6p09l0@nostr
+Subject: Re: Lunch
+Date: 2026-12-27 16:40 UTC
+---</pre><p class="small">Example session, shortened</p></div>
+</div></section>
+
+<section class="band" id="privacy"><div class="in">
+  <h2>What each party can see</h2>
+  <ul class="see">
+    <li><svg viewBox="0 0 360 220" aria-hidden="true"><rect width="360" height="220" rx="4" fill="#ffcd00"/><path d="M62 52h248v136H62z" fill="#d99f00"/><path d="M52 42h248v136H52z" fill="#fff"/><path d="M52 42l124 82 124-82" fill="none" stroke="#1a1712" stroke-width="3"/><circle cx="176" cy="122" r="21" fill="#cf1f2e"/><circle cx="176" cy="117" r="6" fill="#fff"/><path d="M176 117l6 17h-12z" fill="#fff"/></svg>
+      <h3>A relay</h3><p>The recipient’s key, the size, the arrival time and the IP address that connects. It cannot see the text, the subject or the sender’s key.</p></li>
+    <li><svg viewBox="0 0 360 220" aria-hidden="true"><rect width="360" height="220" rx="4" fill="#cf1f2e"/><path d="M62 92L186 24l124 68v106H62z" fill="#9f1220"/><path d="M52 88L176 20l124 68v106H52z" fill="#d9d4c8"/><path d="M80 34h192v140H80z" fill="#fff"/><path d="M100 60h100M100 80h150M100 100h128M100 120h140" stroke="#1a1712" stroke-width="5"/><path d="M52 88l124 70 124-70v106H52z" fill="#f3f1ec"/></svg>
+      <h3>A bridge</h3><p>Everything: both addresses, the subject and the text. Use it only for mail that you would send through any ordinary provider.</p></li>
+    <li><svg viewBox="0 0 360 220" aria-hidden="true"><rect width="360" height="220" rx="4" fill="#1440ad"/><path d="M82 34h216v166H82z" fill="#0c2a78"/><path d="M72 24h216v166H72z" fill="#fff"/><path d="M94 52h84" stroke="#1440ad" stroke-width="8"/><path d="M94 80h172M94 100h150M94 120h164" stroke="#1a1712" stroke-width="5"/><circle cx="246" cy="156" r="20" fill="#ffcd00"/><path d="M237 156l7 7 12-14" fill="none" stroke="#1a1712" stroke-width="4"/></svg>
+      <h3>The recipient</h3><p>The message, and proof of which key signed it. If the message claims to come from someone else, Email CLI shows a warning.</p></li>
+  </ul>
+  <p class="lead tor">Set <code>TOR_SOCKS</code> to hide your IP address as well. If Tor is down, nothing is sent. The <a href="https://github.com/alexcolls/email-cli/blob/main/SECURITY.md">security policy</a> has the full list.</p>
+</div></section>
+
+<section class="band know"><div class="in">
+  <h2>Know this before you rely on it</h2>
+  <ul>
+    <li><h3>You hold the only key</h3><p>Nobody can reset it. If you lose it, the address and its mail are gone, so back up the data folder.</p></li>
+    <li><h3>A stolen key exposes old mail</h3><p>Whoever has your key can read every message to you that relays still hold. The key on your disk is not encrypted.</p></li>
+    <li><h3>Plain text, up to about 32 KB</h3><p>You cannot send attachments yet. Received ones are only counted.</p></li>
+    <li><h3>Relays may drop old mail</h3><p>They do not promise to store it forever. Check your inbox regularly.</p></li>
+    <li><h3>No spam filter</h3><p>Anyone who knows your address can write to you.</p></li>
+    <li><h3>Tested on Linux</h3><p>The installer also supports macOS, but this has not been tested.</p></li>
+  </ul>
+</div></section>
+
+<section class="band get" id="install"><div class="in">
+  <h2>Install it from source</h2>
+  <ol>
+    <li><h3>Get Rust 1.98 or newer, and a C compiler</h3><p>Rust comes from <a href="https://rustup.rs">rustup.rs</a>. Tor is optional.</p></li>
+    <li><h3>Download and build</h3><p>The first build takes a few minutes.</p>
+      <div class="cmd"><pre tabindex="0" id="cmd">git clone https://github.com/alexcolls/email-cli.git
+cd email-cli
+./install.sh</pre><button class="btn" id="copy" type="button" hidden>Copy</button></div></li>
+    <li><h3>Create your address</h3><div class="cmd"><pre tabindex="0">email create</pre></div></li>
+  </ol>
+</div></section>
+</main>
+
+<footer><nav class="in" aria-label="Project">
+  <span>Email CLI, MIT license</span>
+  <a href="https://github.com/alexcolls/email-cli">Source code</a>
+  <a href="https://github.com/alexcolls/email-cli/blob/main/docs/architecture.md">Architecture</a>
+  <a href="https://github.com/alexcolls/email-cli/blob/main/SECURITY.md">Security</a>
+  <a href="https://github.com/alexcolls/email-cli/issues">Report a problem</a>
+</nav></footer>
+
+<script>
+{
+  const button = document.getElementById("copy");
+  if (navigator.clipboard) {
+    button.hidden = false;
+    button.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(document.getElementById("cmd").textContent);
+        button.textContent = "Copied";
+      } catch {
+        button.textContent = "Select and copy";
+      }
+      setTimeout(() => (button.textContent = "Copy"), 2000);
+    };
+  }
+}
+</script>
+</body>
+</html>

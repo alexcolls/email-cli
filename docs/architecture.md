@@ -24,6 +24,7 @@ disk, does its work and exits. Only `email serve` keeps running.
 | `src/serve.rs` | Direct delivery: the local relay and its Tor process |
 | `src/store.rs` | Settings, keys, received mail and the outbox |
 | `tests/cli.rs` | End-to-end tests of the built command |
+| `docs/index.html` | The website. GitHub Pages publishes the `docs` folder of `main` |
 
 ## Message format
 
