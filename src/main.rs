@@ -1,0 +1,411 @@
+//! Decentralized email from the command line.
+
+mod mail;
+mod net;
+mod store;
+
+use std::io::{IsTerminal, Read, Write, stderr, stdin, stdout};
+use std::process::ExitCode;
+
+use anyhow::{Context, Result, bail, ensure};
+use clap::{Parser, Subcommand};
+use nostr_sdk::prelude::{Keys, ToBech32};
+
+use crate::mail::{Draft, Recipient, View};
+use crate::net::{Delivery, Failure, Net};
+use crate::store::{Address, Outgoing, Store};
+
+const RED: &str = "31";
+const GREEN: &str = "32";
+const YELLOW: &str = "33";
+const BLUE: &str = "34";
+
+/// Decentralized email. Your address is a key that only you hold.
+#[derive(Parser)]
+#[command(name = "email", version, arg_required_else_help = true)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Create a new address
+    Create {
+        /// Your own name for it, never shown to others. Asked for if left out
+        name: Option<String>,
+    },
+    /// List your addresses
+    #[command(alias = "ls")]
+    List,
+    /// Check for new mail
+    #[command(alias = "check")]
+    Inbox { address: Option<String> },
+    /// Read a message by its ID, or the first characters of it
+    #[command(alias = "show")]
+    Read { id: String, address: Option<String> },
+    /// Send a message. Asks for anything you leave out
+    #[command(alias = "compose")]
+    Send {
+        /// npub1... for encrypted mail, or an ordinary address through a bridge
+        to: Option<String>,
+        subject: Option<String>,
+        body: Option<String>,
+    },
+    /// Choose the current address by name, or part of it
+    #[command(alias = "set")]
+    Use { address: String },
+    /// Show the current address
+    Current,
+    /// Print the private key of an address, to back it up
+    Export { address: Option<String> },
+    /// Delete an address, its private key and its mail
+    #[command(aliases = ["del", "rm"])]
+    Delete {
+        address: String,
+        /// Do not ask for confirmation
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Delete all addresses, private keys and mail
+    Clear {
+        /// Do not ask for confirmation
+        #[arg(long)]
+        yes: bool,
+    },
+}
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    match run(Cli::parse().command).await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            let text = format!("❌ {e:#}");
+            eprintln!("{}", paint(RED, &text, stderr().is_terminal()));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run(command: Command) -> Result<()> {
+    let store = Store::open()?;
+    let config = store.config()?;
+    let net = Net::new(store, config);
+    match command {
+        Command::Create { name } => create(&net, name).await,
+        Command::List => list(&net.store),
+        Command::Inbox { address } => inbox(&net, address.as_deref()).await,
+        Command::Read { id, address } => read(&net.store, &id, address.as_deref()),
+        Command::Send { to, subject, body } => send(&net, to, subject, body).await,
+        Command::Use { address } => {
+            let address = net.store.find(Some(&address))?;
+            net.store.set_current(&address)?;
+            say(GREEN, &format!("✅ Current address: {}", address.name));
+            Ok(())
+        }
+        Command::Current => {
+            show(&net, &net.store.find(None)?);
+            Ok(())
+        }
+        Command::Export { address } => export(&net.store, address.as_deref()),
+        Command::Delete { address, yes } => {
+            let address = net.store.find(Some(&address))?;
+            delete(&net.store, &[address], yes)
+        }
+        Command::Clear { yes } => delete(&net.store, &net.store.addresses()?, yes),
+    }
+}
+
+async fn create(net: &Net, name: Option<String>) -> Result<()> {
+    let name = match name {
+        Some(name) => name,
+        None => ask("Name for this address (leave empty for a random one): ")?,
+    };
+    let name = if name.is_empty() { random_name() } else { name };
+    let address = net.store.create(&name)?;
+    say(GREEN, "✅ Address created");
+    show(net, &address);
+    if let Err(e) = net.publish_mailbox(&address, &net.config.relays).await {
+        say(
+            YELLOW,
+            &format!("⚠️  Nobody can write to it yet: {e:#}\n   \"email inbox\" will try again."),
+        );
+    }
+    say(
+        BLUE,
+        "💾 Only this computer has its private key. Back it up with: email export",
+    );
+    Ok(())
+}
+
+fn show(net: &Net, address: &Address) {
+    let npub = address.npub();
+    println!("📧 {}", address.name);
+    println!("   {npub}@nostr");
+    println!("   {npub}@{} (for ordinary email)", net.config.bridge);
+}
+
+fn list(store: &Store) -> Result<()> {
+    let addresses = store.addresses()?;
+    if addresses.is_empty() {
+        say(YELLOW, "No addresses yet. Create one with: email create");
+    }
+    let current = store.current()?.map(|c| c.pubkey);
+    for a in addresses {
+        let line = format!(
+            "{}  {}@nostr  (created {})",
+            a.name,
+            a.npub(),
+            mail::format_date(a.created)
+        );
+        if current == Some(a.pubkey) {
+            say(GREEN, &format!("➤ {line}"));
+        } else {
+            println!("  {line}");
+        }
+    }
+    Ok(())
+}
+
+async fn inbox(net: &Net, address: Option<&str>) -> Result<()> {
+    let address = net.store.find(address)?;
+    say(BLUE, &format!("📬 Checking mail for {}", address.name));
+
+    // A mailbox list with an onion in it belongs to `email serve`.
+    let is_served = address.mailbox.iter().any(|r| r.is_onion());
+    let republish = async {
+        if !is_served && address.mailbox != net.config.relays {
+            net.publish_mailbox(&address, &net.config.relays).await?;
+        }
+        Ok::<_, anyhow::Error>(())
+    };
+    let (synced, flushed, published) =
+        tokio::join!(net.sync(&address), net.flush_outbox(), republish);
+    if let Err(e) = published {
+        say(YELLOW, &format!("⚠️  Nobody can write to you yet: {e:#}"));
+    }
+    match flushed {
+        Ok(0) => {}
+        Ok(n) => say(GREEN, &format!("📤 Sent {n} queued message(s)")),
+        Err(e) => say(YELLOW, &format!("⚠️  Outbox: {e:#}")),
+    }
+    let synced = synced?;
+    for relay in &synced.unreachable {
+        say(YELLOW, &format!("⚠️  {relay} is not reachable"));
+    }
+
+    let mails = net.store.mails(&address)?;
+    let is_bridged = |m: &store::Mail| m.tag("mail-from").is_some();
+    if mails.iter().any(|(_, m)| is_bridged(m))
+        && net.store.pinned_bridge(&net.config.bridge)?.is_none()
+    {
+        // Without its key, mail from the user's own bridge would look forged.
+        if let Err(e) = net.bridge_key(&net.config.bridge).await {
+            say(YELLOW, &format!("⚠️  {e:#}"));
+        }
+    }
+    if mails.is_empty() {
+        say(YELLOW, "📭 No messages");
+        return Ok(());
+    }
+    say(
+        GREEN,
+        &format!("📨 {} message(s), {} new\n", mails.len(), synced.new),
+    );
+    let bridges = net.store.bridges()?;
+    for (id, mail) in &mails {
+        let view = View::new(mail, &bridges);
+        println!("ID: {}", &id[..8]);
+        print_headers(&view);
+        println!("---");
+    }
+    Ok(())
+}
+
+fn print_headers(view: &View) {
+    println!("From: {}", view.from);
+    if let Some(warning) = &view.warning {
+        say(YELLOW, &format!("⚠️  This message {warning}"));
+    }
+    println!("Subject: {}", view.subject);
+    println!("Date: {}", view.date);
+}
+
+fn read(store: &Store, id: &str, address: Option<&str>) -> Result<()> {
+    let address = store.find(address)?;
+    let mails = store.mails(&address)?;
+    let mut found = mails.iter().filter(|(full, _)| full.starts_with(id));
+    let (_, mail) = found
+        .next()
+        .with_context(|| format!("no message {id}, see: email inbox"))?;
+    ensure!(
+        found.next().is_none(),
+        "several messages start with {id}, type more of the ID"
+    );
+    let view = View::new(mail, &store.bridges()?);
+    print_headers(&view);
+    println!("To: {}\n\n{}", view.to, view.body);
+    Ok(())
+}
+
+async fn send(
+    net: &Net,
+    to: Option<String>,
+    subject: Option<String>,
+    body: Option<String>,
+) -> Result<()> {
+    let address = net.store.find(None)?;
+    let keys = net.store.keys(&address)?;
+    let to = to.map_or_else(|| ask("To: "), Ok)?;
+    let recipient: Recipient = to.parse()?;
+    let subject = subject.map_or_else(|| ask("Subject: "), Ok)?;
+    let body = match body {
+        Some(body) => body,
+        None => {
+            if stdin().is_terminal() {
+                say(
+                    BLUE,
+                    "📝 Message (press Ctrl+D on an empty line when done):",
+                );
+            }
+            let mut body = String::new();
+            stdin().read_to_string(&mut body)?;
+            body
+        }
+    };
+
+    let npub = address.npub();
+    let (receiver, from, to, bridged) = match recipient {
+        Recipient::Native(key) => (
+            key,
+            format!("{npub}@nostr"),
+            format!("{}@nostr", store::npub(&key)),
+            false,
+        ),
+        Recipient::Bridged(to) => {
+            let bridge = &net.config.bridge;
+            say(
+                YELLOW,
+                &format!("⚠️  {to} is ordinary email: the bridge {bridge} can read this message"),
+            );
+            let key = net.bridge_key(bridge).await?;
+            (key, format!("{npub}@{bridge}"), to, true)
+        }
+    };
+    let draft = Draft {
+        from: &from,
+        to: &to,
+        subject: &subject,
+        body: &body,
+    };
+    let out = Outgoing {
+        to: receiver,
+        wrap: draft.seal(&keys, receiver, bridged)?,
+    };
+
+    say(BLUE, "📤 Sending...");
+    // Before this message is queued, or it could be sent twice.
+    let flushed = net.flush_outbox().await;
+    if let Ok(n @ 1..) = flushed {
+        say(GREEN, &format!("📤 Sent {n} queued message(s)"));
+    }
+    // Saved before the first attempt, so a crash cannot lose it.
+    net.store.queue(&out)?;
+    match net.deliver(&out).await {
+        Ok(delivery) => {
+            net.store.unqueue(&out)?;
+            let how = match delivery {
+                Delivery::Direct => "delivered straight to the recipient".to_owned(),
+                Delivery::Relays(n) if bridged => format!("handed to the bridge ({n} relay)"),
+                Delivery::Relays(n) => format!("encrypted and stored on {n} relay(s)"),
+            };
+            say(GREEN, &format!("✅ Sent, {how}\n   To: {to}"));
+            Ok(())
+        }
+        Err(Failure::Refused(why)) => {
+            net.store.unqueue(&out)?;
+            bail!("refused, not sent: {why}")
+        }
+        Err(Failure::Later(e)) => {
+            say(
+                YELLOW,
+                &format!(
+                    "⏳ Not sent yet: {e:#}\n   It is in your outbox. \"email inbox\" and \"email send\" try it again."
+                ),
+            );
+            Ok(())
+        }
+    }
+}
+
+fn export(store: &Store, address: Option<&str>) -> Result<()> {
+    let address = store.find(address)?;
+    let Ok(nsec) = store.keys(&address)?.secret_key().to_bech32();
+    eprintln!(
+        "🔑 Private key of {}. Anyone who has it can read and send your mail:",
+        address.name
+    );
+    println!("{nsec}");
+    Ok(())
+}
+
+fn delete(store: &Store, addresses: &[Address], yes: bool) -> Result<()> {
+    if addresses.is_empty() {
+        say(YELLOW, "Nothing to delete");
+        return Ok(());
+    }
+    let names: Vec<_> = addresses.iter().map(|a| a.name.as_str()).collect();
+    if !yes {
+        say(
+            YELLOW,
+            &format!(
+                "⚠️  This deletes {} with its mail and private key.\n   \
+                 Without a backup (email export) the address is lost forever.",
+                names.join(", ")
+            ),
+        );
+        if ask("Type \"yes\" to continue: ")? != "yes" {
+            say(YELLOW, "Cancelled, nothing was deleted");
+            return Ok(());
+        }
+    }
+    for address in addresses {
+        store.delete(address)?;
+    }
+    say(GREEN, &format!("✅ Deleted {}", names.join(", ")));
+    Ok(())
+}
+
+fn random_name() -> String {
+    const ADJECTIVES: [&str; 8] = [
+        "swift", "brave", "clever", "bright", "cosmic", "electric", "golden", "happy",
+    ];
+    const NOUNS: [&str; 8] = [
+        "tiger", "falcon", "dragon", "phoenix", "wolf", "eagle", "panda", "cobra",
+    ];
+    // A fresh public key is a handy source of random bytes.
+    let key = Keys::generate().public_key().to_bytes();
+    let pick = |i: usize| usize::from(key[i]) % 8;
+    let number = u16::from_be_bytes([key[2], key[3]]) % 1000;
+    format!("{}{}{number}", ADJECTIVES[pick(0)], NOUNS[pick(1)])
+}
+
+fn ask(question: &str) -> Result<String> {
+    eprint!("{question}");
+    stderr().flush()?;
+    let mut line = String::new();
+    stdin().read_line(&mut line)?;
+    Ok(line.trim().to_owned())
+}
+
+fn paint(color: &str, text: &str, terminal: bool) -> String {
+    if terminal && std::env::var_os("NO_COLOR").is_none() {
+        format!("\x1b[{color}m{text}\x1b[0m")
+    } else {
+        text.to_owned()
+    }
+}
+
+fn say(color: &str, text: &str) {
+    println!("{}", paint(color, text, stdout().is_terminal()));
+}
