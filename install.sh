@@ -1,8 +1,8 @@
 #!/bin/bash
 # Email CLI Installation Script
-# Simple installation for temporary email management tool
+# Builds the email command from source and installs it
 
-set -e  # Exit on error
+set -eo pipefail  # Exit on error, also inside pipes
 
 # ============================================================================
 # Color definitions for output formatting
@@ -24,7 +24,8 @@ OS_TYPE=""
 SHELL_TYPE=""
 SHELL_CONFIG=""
 BIN_DIR="$HOME/.local/bin"
-INSTALL_SYMLINK="$BIN_DIR/email"
+INSTALL_PATH="$BIN_DIR/email"
+MIN_RUST="1.98"
 LOG_FILE="/tmp/email-cli_install.log"
 
 # ============================================================================
@@ -35,7 +36,7 @@ print_header() {
     echo -e "${CYAN}${BOLD}"
     echo "╔════════════════════════════════════════════════════════════════════╗"
     echo "║                    Email CLI Installation Script                  ║"
-    echo "║              Temporary Email Management Tool                       ║"
+    echo "║                     Decentralized Email                            ║"
     echo "╚════════════════════════════════════════════════════════════════════╝"
     echo -e "${RESET}"
 }
@@ -158,31 +159,27 @@ check_command() {
 check_dependencies() {
     print_status "progress" "Checking required dependencies..."
     
-    local missing_deps=()
-    
-    # Check for bash
-    if ! check_command bash; then
-        missing_deps+=("bash")
+    # rustup is the user's choice to run, so only explain how to get it
+    if ! check_command cargo; then
+        handle_error "Rust is not installed. Get it from https://rustup.rs and run this again."
     fi
     
-    # Check for curl
-    if ! check_command curl; then
-        missing_deps+=("curl")
+    local rust_version
+    rust_version="$(rustc --version | cut -d' ' -f2)"
+    if [ "$(printf '%s\n' "$MIN_RUST" "$rust_version" | sort -V | head -1)" != "$MIN_RUST" ]; then
+        handle_error "Rust $MIN_RUST or newer is needed, found $rust_version. Update it with: rustup update"
     fi
+    print_status "success" "Found Rust $rust_version"
     
-    # Check for jq
-    if ! check_command jq; then
-        missing_deps+=("jq")
+    # The encryption libraries contain some C code
+    if ! check_command cc; then
+        print_status "info" "Installing a C compiler..."
+        install_dependencies gcc
     fi
+    print_status "success" "Found a C compiler"
     
-    if [ ${#missing_deps[@]} -eq 0 ]; then
-        print_status "success" "All dependencies are satisfied (bash, curl, jq)"
-        return 0
-    else
-        print_status "error" "Missing dependencies: ${missing_deps[*]}"
-        echo ""
-        print_status "info" "Installing missing dependencies..."
-        install_dependencies "${missing_deps[@]}"
+    if ! check_command tor; then
+        print_status "info" "Optional: install tor to use \"email serve\" and to hide your IP address"
     fi
 }
 
@@ -221,38 +218,31 @@ install_email_cli() {
     echo -e "${BOLD}${BLUE}═══════════════════════════════════════════════════════════════${RESET}"
     echo ""
     
-    # Verify we're in the project directory
-    if [ ! -f "$SCRIPT_DIR/email" ]; then
-        handle_error "email script not found. Please run this script from the email-cli directory."
+    print_status "progress" "Building. The first time takes a few minutes..."
+    if ! cargo build --release --locked \
+        --manifest-path "$SCRIPT_DIR/Cargo.toml" --target-dir "$SCRIPT_DIR/target" 2>&1 | tee -a "$LOG_FILE"; then
+        handle_error "The build failed"
     fi
-    
-    # Make sure the script is executable
-    chmod +x "$SCRIPT_DIR/email"
-    print_status "success" "Made email script executable"
+    print_status "success" "Built the email command"
     
     # Create bin directory
     mkdir -p "$BIN_DIR"
-    print_status "success" "Created bin directory: $BIN_DIR"
-    log_message "Created bin directory: $BIN_DIR"
     
-    # Create symlink
-    print_status "progress" "Creating symlink to email script..."
-    
-    if [ -L "$INSTALL_SYMLINK" ] || [ -f "$INSTALL_SYMLINK" ]; then
-        print_status "warning" "Existing email command found, removing..."
-        rm -f "$INSTALL_SYMLINK"
+    if [ -L "$INSTALL_PATH" ] || [ -f "$INSTALL_PATH" ]; then
+        print_status "warning" "Existing email command found, replacing it..."
+        rm -f "$INSTALL_PATH"
     fi
     
-    ln -s "$SCRIPT_DIR/email" "$INSTALL_SYMLINK"
-    print_status "success" "Created symlink: $INSTALL_SYMLINK -> $SCRIPT_DIR/email"
-    log_message "Created symlink: $INSTALL_SYMLINK"
+    install -m 755 "$SCRIPT_DIR/target/release/email" "$INSTALL_PATH"
+    print_status "success" "Installed: $INSTALL_PATH"
+    log_message "Installed: $INSTALL_PATH"
     
     # Add to PATH if needed
     add_to_path
     
     # Verify installation
     print_status "progress" "Verifying installation..."
-    if "$INSTALL_SYMLINK" help >/dev/null 2>&1; then
+    if "$INSTALL_PATH" --version >/dev/null 2>&1; then
         print_status "success" "Installation verified"
         log_message "Installation verified successfully"
     else
@@ -264,8 +254,8 @@ install_email_cli() {
     echo -e "${GREEN}${BOLD}✓ Email CLI Installation Complete!${RESET}"
     echo ""
     echo -e "${BOLD}Installation details:${RESET}"
-    echo -e "  • Script location: ${CYAN}$SCRIPT_DIR/email${RESET}"
-    echo -e "  • Symlink created: ${CYAN}$INSTALL_SYMLINK${RESET}"
+    echo -e "  • Command: ${CYAN}$INSTALL_PATH${RESET}"
+    echo -e "  • Your keys and mail: ${CYAN}$HOME/.config/email-cli${RESET}"
     echo ""
     echo -e "${BOLD}Next steps:${RESET}"
     
@@ -278,10 +268,10 @@ install_email_cli() {
     
     echo ""
     echo -e "${BOLD}Usage examples:${RESET}"
-    echo -e "  ${YELLOW}email create${RESET}        # Create a new temporary email"
-    echo -e "  ${YELLOW}email list${RESET}          # List all your emails"
-    echo -e "  ${YELLOW}email inbox${RESET}         # Check inbox"
-    echo -e "  ${YELLOW}email delete <addr>${RESET} # Delete an email"
+    echo -e "  ${YELLOW}email create${RESET}        # Create an address"
+    echo -e "  ${YELLOW}email send${RESET}          # Write a message"
+    echo -e "  ${YELLOW}email inbox${RESET}         # Check for mail"
+    echo -e "  ${YELLOW}email export${RESET}        # Back up your private key"
     echo ""
     
     log_message "Installation completed successfully"
@@ -383,8 +373,8 @@ while [[ $# -gt 0 ]]; do
             echo "Options:"
             echo "  --help, -h     Show this help message"
             echo ""
-            echo "This script will install Email CLI as a system-wide command."
-            echo "Requirements: bash, curl, jq"
+            echo "This script builds Email CLI and installs it to ~/.local/bin."
+            echo "Requirements: Rust 1.98 or newer, a C compiler"
             echo ""
             exit 0
             ;;
