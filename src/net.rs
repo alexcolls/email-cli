@@ -210,7 +210,7 @@ impl Net {
     }
 
     /// Where a key wants its mail: its inbox list, else its general read relays.
-    async fn mailbox(&self, owner: PublicKey) -> Result<Vec<RelayUrl>> {
+    pub async fn mailbox(&self, owner: PublicKey) -> Result<Vec<RelayUrl>> {
         let lists = self
             .lists(owner, &[Kind::InboxRelays, Kind::RelayList])
             .await?;

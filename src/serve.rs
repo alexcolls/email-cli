@@ -221,7 +221,7 @@ mod tests {
     async fn relay_takes_only_mail_for_its_owner() {
         let dir = std::env::temp_dir().join(format!("email-serve-{}", std::process::id()));
         let store = Store::at(&dir).unwrap();
-        let address = store.create("bob").unwrap();
+        let address = store.add("bob", &Keys::generate()).unwrap();
         let relay = start_relay(&store, &address, free_port().unwrap())
             .await
             .unwrap();

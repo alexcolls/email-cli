@@ -16,6 +16,7 @@
 | Command | Alias | Description |
 |---------|-------|-------------|
 | `email create [NAME]` | | Create an address and make it the current one |
+| `email import [NAME]` | | Restore an address from its private key and fetch its mail |
 | `email list` | `ls` | List your addresses. `➤` marks the current one |
 | `email use <ADDRESS>` | `set` | Choose the current address |
 | `email current` | | Show the current address |
@@ -54,25 +55,46 @@ computer. Encrypted copies may remain on relays, but without the key nobody can 
 
 Your private key exists only on your computer. There is no password reset.
 
-**Back up everything** by copying the data folder. It holds your keys, received mail and
-settings. Stop `email serve` first if it is running.
+There are two ways to back up:
+
+| Backup | Restores |
+|--------|----------|
+| The private key | One address, and the mail that its relays still hold |
+| The data folder | All addresses, all received mail and your settings |
+
+A backup is not encrypted. Anyone who gets it can read your mail and write as you, so keep it
+somewhere safe.
+
+### The private key
+
+`email export` prints the key, a text that starts with `nsec1`. Other Nostr apps understand it too.
+
+To restore the address, run `email import` and paste the key when asked:
+
+```bash
+email import work
+```
+
+Never type the key as part of a command, because your shell saves commands in its history.
+
+Import needs a connection. It fetches the mail that is waiting on the address's previous relays, and
+then announces the relays from your own [settings](#settings). Use an address on one computer at a
+time: the last one to announce its relays gets the new mail.
+
+### The data folder
+
+Stop `email serve` first if it is running. Then copy the folder:
 
 ```bash
 tar -czf email-backup.tar.gz -C ~/.config email-cli
 ```
 
-**Restore** it on a computer that has no Email CLI data yet:
+Restore it on a computer that has no Email CLI data yet:
 
 ```bash
 mkdir -p ~/.config
 tar -xzf email-backup.tar.gz -C ~/.config
 ```
-
-The backup is not encrypted. Anyone who opens it can read your mail and write as you, so keep it
-somewhere safe.
-
-`email export` prints only the private key, as an `nsec1...` text that other Nostr apps
-understand. Email CLI cannot import it yet, so it does not replace a copy of the folder.
 
 ## Sending mail
 
@@ -245,6 +267,8 @@ collects mail that is still waiting on the old ones.
 - **Confirmation:** `--yes` skips the question in `delete` and `clear`.
 - **Export:** `email export` prints the key to standard output and its notice to standard error,
   so only the key ends up in a pipe or file.
+- **Import:** `email import NAME` reads the key from standard input, for example
+  `email import work < key.txt`.
 - **Separate data:** set `EMAIL_DIR` to keep a script's addresses apart from your own.
 
 ## Troubleshooting
