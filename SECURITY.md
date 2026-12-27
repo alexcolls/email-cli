@@ -71,3 +71,5 @@ Setting `TOR_SOCKS` hides your IP address from all of them.
 3. Confirm an `npub` with its owner through another channel before you send anything important.
 4. Use separate addresses for things that should not be linked. Without Tor, relays can still link
    them by your IP address.
+5. If an AI agent uses `email mcp`, have its app ask you before it sends anything, or use
+   `--read-only`. A message can contain instructions meant for the agent.

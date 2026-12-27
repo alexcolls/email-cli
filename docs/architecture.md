@@ -20,6 +20,7 @@ disk, does its work and exits. Only `email serve` keeps running.
 |------|----------------|
 | `src/main.rs` | Commands, prompts and output |
 | `src/gmail.rs` | Gmail: Google's login for desktop programs, the inbox and sending |
+| `src/mcp.rs` | The MCP server. Each tool runs one of the commands |
 | `src/mail.rs` | Addresses, composing, encrypting, decrypting, sender checks and safe display |
 | `src/net.rs` | Relays, delivery, synchronization, bridge lookup and large messages |
 | `src/serve.rs` | Direct delivery: the local relay and its Tor process |
@@ -155,8 +156,8 @@ cargo test --locked
 
 The tests in `tests/cli.rs` run the built command against a relay on the same computer, each with
 its own data folder. They cover delivery, privacy towards the relay, forged senders, the outbox,
-bridge tags, relays with a login, invalid input, and Gmail against a stand-in for Google
-(`EMAIL_GOOGLE_API`, a test-only setting). Unit tests cover the encryption of large
+bridge tags, relays with a login, invalid input, Gmail against a stand-in for Google
+(`EMAIL_GOOGLE_API`, a test-only setting), and the MCP server as an agent's app uses it. Unit tests cover the encryption of large
 messages, the rules of the direct delivery relay, and the TLS setup.
 
 Real relays, Tor, bridges and Google are not part of the automated tests. After a change to `src/net.rs` or

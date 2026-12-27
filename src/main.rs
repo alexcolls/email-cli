@@ -2,6 +2,7 @@
 
 mod gmail;
 mod mail;
+mod mcp;
 mod net;
 mod serve;
 mod store;
@@ -88,6 +89,12 @@ enum Command {
         #[arg(long)]
         unlink: bool,
     },
+    /// Let AI agents use email, as a Model Context Protocol server on stdin and stdout
+    Mcp {
+        /// Only list and read mail, never send it or create addresses
+        #[arg(long)]
+        read_only: bool,
+    },
     /// Print the private key of an address, to back it up
     Export { address: Option<String> },
     /// Delete an address, its private key and its mail
@@ -119,6 +126,9 @@ async fn main() -> ExitCode {
 }
 
 async fn run(command: Command) -> Result<()> {
+    if let Command::Mcp { read_only } = command {
+        return mcp::run(read_only).await;
+    }
     let store = Store::open()?;
     let config = store.config()?;
     let net = Net::new(store, config);
@@ -150,6 +160,7 @@ async fn run(command: Command) -> Result<()> {
             serve::run(net, address, direct_only).await
         }
         Command::Gmail { address, unlink } => link_gmail(&net, address.as_deref(), unlink).await,
+        Command::Mcp { .. } => unreachable!("handled above"),
         Command::Export { address } => export(&net.store, address.as_deref()),
         Command::Delete { address, yes } => {
             let address = net.store.find(Some(&address))?;

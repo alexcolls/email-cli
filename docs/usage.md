@@ -10,6 +10,7 @@
 - [Using Tor](#using-tor)
 - [Settings](#settings)
 - [Scripting](#scripting)
+- [AI agents](#ai-agents)
 - [Troubleshooting](#troubleshooting)
 
 ## Commands
@@ -27,6 +28,7 @@
 | `email reply <ID> [BODY]` | | Answer a message, from the address that received it |
 | `email gmail [ADDRESS] [--unlink]` | | Link a Gmail account to an address, or unlink it |
 | `email serve [--direct-only]` | | Receive mail directly over Tor while it runs |
+| `email mcp [--read-only]` | | Let AI agents use email, see [AI agents](#ai-agents) |
 | `email export [ADDRESS]` | | Print the private key of an address |
 | `email delete <ADDRESS> [--yes]` | `del`, `rm` | Delete an address, its key and its mail |
 | `email clear [--yes]` | | Delete all addresses, keys and mail |
@@ -338,6 +340,45 @@ collects mail that is still waiting on the old ones.
 - **Import:** `email import NAME` reads the key from standard input, for example
   `email import work < key.txt`.
 - **Separate data:** set `EMAIL_DIR` to keep a script's addresses apart from your own.
+
+## AI agents
+
+`email mcp` lets AI agents use email through the
+[Model Context Protocol](https://modelcontextprotocol.io). The agent's app starts it when needed,
+so you only register it once. In Claude Code:
+
+```bash
+claude mcp add email -- email mcp
+```
+
+Other apps, such as Claude Desktop or Cursor, take an entry like this in their MCP settings:
+
+```json
+{
+  "mcpServers": {
+    "email": { "command": "email", "args": ["mcp"] }
+  }
+}
+```
+
+If the app cannot find `email`, use its full path, which `command -v email` prints.
+
+| Tool | What it does | With `--read-only` |
+|------|--------------|--------------------|
+| `list_addresses` | Lists your addresses | Yes |
+| `check_inbox` | Downloads new mail and lists the messages of an address | Yes |
+| `read_message` | Reads one message | Yes |
+| `send_message` | Sends a message, from the current address or another one | No |
+| `reply_to_message` | Answers a message, from the address that received it | No |
+| `create_address` | Creates an address | No |
+
+Agents cannot export keys, delete anything, link Gmail or run `email serve`. Each tool runs the
+`email` command with your settings and data folder. To give an agent addresses of its own, set
+`EMAIL_DIR` for it, for example `claude mcp add email -e EMAIL_DIR=$HOME/agent-mail -- email mcp`.
+
+> **Anyone can email you, and an agent that reads the message may follow instructions in it.**
+> Email CLI marks what senders wrote as untrusted, but that does not stop every agent. Have your
+> app ask you before each `send_message` and `reply_to_message`, or use `email mcp --read-only`.
 
 ## Troubleshooting
 

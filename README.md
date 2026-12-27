@@ -27,6 +27,8 @@ recipient, signed by the sender, and carried by independent servers that cannot 
 - **Bridge to ordinary email,** for people who do not use Nostr.
 - **Gmail, if you want it.** Link your Gmail account to read it here and send ordinary email from
   it, without a bridge.
+- **For AI agents.** `email mcp` lets agents check, read and send mail through the Model Context
+  Protocol.
 - **Outbox.** Mail that cannot be delivered yet is kept and tried again.
 
 ## How it works
@@ -92,7 +94,8 @@ email read 25307de3
 email reply 25307de3 "Yes, at noon"
 ```
 
-To read and send Gmail here, see [Gmail](docs/usage.md#gmail).
+To read and send Gmail here, see [Gmail](docs/usage.md#gmail). To let AI agents use email, see
+[AI agents](docs/usage.md#ai-agents).
 
 **Back up your address** with `email export`. Nobody can reset it for you: if you lose the private
 key, the address and its mail are gone. See [Backup and restore](docs/usage.md#backup-and-restore).
