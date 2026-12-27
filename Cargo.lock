@@ -691,27 +691,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 
 [[package]]
-name = "email-cli"
-version = "0.3.0"
-dependencies = [
- "aes-gcm",
- "anyhow",
- "base64 0.22.1",
- "bitcoin_hashes 1.2.0",
- "clap",
- "mail-builder",
- "mail-parser",
- "nostr",
- "nostr-sdk",
- "rmcp",
- "rustls",
- "serde",
- "serde_json",
- "tokio",
- "ureq",
-]
-
-[[package]]
 name = "encodify"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1359,6 +1338,27 @@ checksum = "309950383c9854ca413d195705400e78b1376aedc48f3256754a86c609c047e8"
 dependencies = [
  "nostr",
  "opaquerr",
+]
+
+[[package]]
+name = "nostr-email"
+version = "0.3.0"
+dependencies = [
+ "aes-gcm",
+ "anyhow",
+ "base64 0.22.1",
+ "bitcoin_hashes 1.2.0",
+ "clap",
+ "mail-builder",
+ "mail-parser",
+ "nostr",
+ "nostr-sdk",
+ "rmcp",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tokio",
+ "ureq",
 ]
 
 [[package]]

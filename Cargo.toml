@@ -1,11 +1,15 @@
 [package]
-name = "email-cli"
+name = "nostr-email"
 version = "0.3.0"
 edition = "2024"
 rust-version = "1.98"
-description = "Decentralized email from the command line"
+description = "Decentralized email from the command line: encrypted mail between Nostr keys, Gmail when you want it, and an MCP server for AI agents"
 license = "MIT"
-publish = false
+repository = "https://github.com/alexcolls/email-cli"
+homepage = "https://alexcolls.github.io/email-cli/"
+keywords = ["email", "nostr", "encryption", "cli", "mcp"]
+categories = ["command-line-utilities", "email", "cryptography"]
+include = ["/src", "/tests", "/Cargo.lock", "/README.md", "/LICENSE", "/CHANGELOG.md", "/SECURITY.md", "/.env.sample"]
 
 [[bin]]
 name = "email"
