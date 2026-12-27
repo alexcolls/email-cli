@@ -5,6 +5,36 @@ All notable changes to Email CLI will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-27
+
+Pre-release. Adds replies, a linked Gmail account as an alternative to the bridge, and a server
+that lets AI agents use email.
+
+Linking Gmail has been tested against a stand-in for Google's servers, not against Google itself.
+Through the default bridge, a message to Gmail arrived in its spam folder, and a reply from Gmail
+did not arrive. macOS has not been tested, and the code has not had an independent security audit.
+
+### Added
+- `email reply` to answer a message from the address that received it, keeping the conversation
+  together in other mail programs. Messages from unverified senders are not answered
+- `email gmail` to link a Gmail account. Its inbox shows in `email inbox`, and mail to ordinary
+  addresses leaves from it instead of the bridge. It only asks to read and send mail, and
+  `--unlink` takes the access back
+- `email mcp` to let AI agents list, check, read, send and answer mail through the Model Context
+  Protocol. `--read-only` leaves only listing and reading
+- `email send --from` to send from an address other than the current one
+- `GMAIL_CLIENT_ID` and `GMAIL_CLIENT_SECRET` settings, for your own Google app
+
+### Changed
+- `email inbox` warns while an address only takes direct mail, which stays so after
+  `email serve --direct-only` stops
+- `email delete` and `email clear` also take back the access to a linked Gmail account
+
+### Fixed
+- `install.sh` set up `PATH` in `.bashrc` for zsh users too, so a new zsh terminal could not find
+  `email`
+- The test of `email import` no longer fails in about one run out of four
+
 ## [0.2.0] - 2026-12-27
 
 Pre-release. Email CLI is now a decentralized mail client, rewritten in Rust. An address is a key
