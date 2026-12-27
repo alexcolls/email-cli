@@ -1,16 +1,17 @@
 //! Decentralized email from the command line.
 
+mod gmail;
 mod mail;
 mod net;
 mod serve;
 mod store;
 
 use std::io::{IsTerminal, Read, Write, stderr, stdin, stdout};
-use std::process::ExitCode;
+use std::process::{ExitCode, Stdio};
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use clap::{Parser, Subcommand};
-use nostr_sdk::prelude::{Keys, ToBech32};
+use nostr_sdk::prelude::{Keys, Timestamp, ToBech32};
 
 use crate::mail::{Draft, Recipient, Reply, View};
 use crate::net::{Delivery, Failure, Net};
@@ -76,6 +77,14 @@ enum Command {
         #[arg(long)]
         direct_only: bool,
     },
+    /// Link your Gmail account: its inbox shows here, and ordinary email goes through it
+    Gmail {
+        /// The address to link it to, the current one if left out
+        address: Option<String>,
+        /// Unlink it, and take back this program's access to Gmail
+        #[arg(long)]
+        unlink: bool,
+    },
     /// Print the private key of an address, to back it up
     Export { address: Option<String> },
     /// Delete an address, its private key and its mail
@@ -132,12 +141,13 @@ async fn run(command: Command) -> Result<()> {
             let address = net.store.find(None)?;
             serve::run(net, address, direct_only).await
         }
+        Command::Gmail { address, unlink } => link_gmail(&net, address.as_deref(), unlink).await,
         Command::Export { address } => export(&net.store, address.as_deref()),
         Command::Delete { address, yes } => {
             let address = net.store.find(Some(&address))?;
-            delete(&net.store, &[address], yes)
+            delete(&net, &[address], yes).await
         }
-        Command::Clear { yes } => delete(&net.store, &net.store.addresses()?, yes),
+        Command::Clear { yes } => delete(&net, &net.store.addresses()?, yes).await,
     }
 }
 
@@ -197,6 +207,9 @@ fn show(net: &Net, address: &Address) {
     println!("📧 {}", address.name);
     println!("   {npub}@nostr");
     println!("   {npub}@{} (for ordinary email)", net.config.bridge);
+    if let Ok(Some(login)) = net.store.gmail(address) {
+        println!("   {} (Gmail, sends your ordinary email)", login.email);
+    }
 }
 
 fn list(store: &Store) -> Result<()> {
@@ -206,12 +219,11 @@ fn list(store: &Store) -> Result<()> {
     }
     let current = store.current()?.map(|c| c.pubkey);
     for a in addresses {
-        let line = format!(
-            "{}  {}@nostr  (created {})",
-            a.name,
-            a.npub(),
-            mail::format_date(a.created)
-        );
+        let mut line = format!("{}  {}@nostr", a.name, a.npub());
+        if let Ok(Some(login)) = store.gmail(&a) {
+            line.push_str(&format!("  {}", login.email));
+        }
+        line.push_str(&format!("  (created {})", mail::format_date(a.created)));
         if current == Some(a.pubkey) {
             say(GREEN, &format!("➤ {line}"));
         } else {
@@ -243,8 +255,18 @@ async fn inbox(net: &Net, address: Option<&str>) -> Result<()> {
         }
         Ok::<_, anyhow::Error>(())
     };
-    let (synced, flushed, published) =
-        tokio::join!(net.sync(&address), net.flush_outbox(), republish);
+    let gmail = async {
+        match net.store.gmail(&address)? {
+            Some(login) => gmail::sync(net, &address, &login).await,
+            None => Ok(0),
+        }
+    };
+    let (synced, flushed, published, gmail) =
+        tokio::join!(net.sync(&address), net.flush_outbox(), republish, gmail);
+    let from_gmail = gmail.unwrap_or_else(|e| {
+        say(YELLOW, &format!("⚠️  Gmail: {e:#}"));
+        0
+    });
     if let Err(e) = published {
         say(YELLOW, &format!("⚠️  Nobody can write to you yet: {e:#}"));
     }
@@ -274,7 +296,11 @@ async fn inbox(net: &Net, address: Option<&str>) -> Result<()> {
     }
     say(
         GREEN,
-        &format!("📨 {} message(s), {} new\n", mails.len(), synced.new),
+        &format!(
+            "📨 {} message(s), {} new\n",
+            mails.len(),
+            synced.new + from_gmail
+        ),
     );
     let bridges = net.store.bridges()?;
     for (id, mail) in &mails {
@@ -341,13 +367,20 @@ async fn reply(net: &Net, id: &str, body: Option<String>) -> Result<()> {
         }
     }
     let (address, mail) = pick(mails, id)?;
-    let keys = net.store.keys(&address)?;
     let reply = Reply::new(&mail, &net.store.bridges()?)?;
     println!("From: {}", address.name);
     println!("To: {}", reply.to);
     println!("Subject: {}", reply.subject);
     let body = ask_body(body)?;
-    post(net, &keys, &reply.to, &reply.subject, &body, &reply.thread).await
+    post(
+        net,
+        &address,
+        &reply.to,
+        &reply.subject,
+        &body,
+        &reply.thread,
+    )
+    .await
 }
 
 async fn send(
@@ -357,25 +390,42 @@ async fn send(
     body: Option<String>,
 ) -> Result<()> {
     let address = net.store.find(None)?;
-    let keys = net.store.keys(&address)?;
     let to = to.map_or_else(|| ask("To: "), Ok)?;
     let recipient: Recipient = to.parse()?;
     let subject = subject.map_or_else(|| ask("Subject: "), Ok)?;
     let body = ask_body(body)?;
-    post(net, &keys, &recipient, &subject, &body, &[]).await
+    post(net, &address, &recipient, &subject, &body, &[]).await
 }
 
-/// Encrypt a message and deliver it, or leave it in the outbox.
+/// Send through Gmail when it is linked and the recipient uses ordinary
+/// email. Otherwise encrypt it and deliver it, or leave it in the outbox.
 async fn post(
     net: &Net,
-    keys: &Keys,
+    address: &Address,
     recipient: &Recipient,
     subject: &str,
     body: &str,
     thread: &[String],
 ) -> Result<()> {
-    let npub = store::npub(&keys.public_key());
     let to = recipient.to_string();
+    if let Recipient::Bridged(_) = recipient
+        && let Some(login) = net.store.gmail(address)?
+    {
+        let draft = Draft {
+            from: &login.email,
+            to: &to,
+            subject,
+            body,
+            thread,
+        };
+        let (_, mime) = draft.mime(Timestamp::now())?;
+        say(BLUE, "📤 Sending through Gmail...");
+        gmail::send(net, &login, mime).await.context("not sent")?;
+        say(GREEN, &format!("✅ Sent from {}\n   To: {to}", login.email));
+        return Ok(());
+    }
+    let keys = &net.store.keys(address)?;
+    let npub = address.npub();
     let (receiver, from, bridged) = match recipient {
         Recipient::Native(key) => (*key, format!("{npub}@nostr"), false),
         Recipient::Bridged(_) => {
@@ -446,7 +496,70 @@ fn export(store: &Store, address: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-fn delete(store: &Store, addresses: &[Address], yes: bool) -> Result<()> {
+async fn link_gmail(net: &Net, address: Option<&str>, unlink: bool) -> Result<()> {
+    let address = net.store.find(address)?;
+    if unlink {
+        let login = net
+            .store
+            .gmail(&address)?
+            .with_context(|| format!("{} has no Gmail account linked", address.name))?;
+        revoke_gmail(net, &login).await;
+        net.store.set_gmail(&address, None)?;
+        say(
+            GREEN,
+            &format!(
+                "✅ {} is no longer linked to {}. Ordinary email goes through the bridge again.",
+                login.email, address.name
+            ),
+        );
+        return Ok(());
+    }
+    let pending = gmail::start(net)?;
+    say(
+        BLUE,
+        "🌐 To let email read and send your Gmail, open this page and allow it:",
+    );
+    println!("{}", pending.url);
+    if stdout().is_terminal() {
+        let opener = if cfg!(target_os = "macos") {
+            "open"
+        } else {
+            "xdg-open"
+        };
+        // Only a shortcut: the link above works without it.
+        let _ = std::process::Command::new(opener)
+            .arg(&pending.url)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+    }
+    let login = pending.finish().await?;
+    net.store.set_gmail(&address, Some(&login))?;
+    say(
+        GREEN,
+        &format!(
+            "✅ {} is linked to {}\n   Its inbox shows in \"email inbox\", and ordinary email you \
+             send goes through Gmail, not through the bridge.",
+            login.email, address.name
+        ),
+    );
+    Ok(())
+}
+
+async fn revoke_gmail(net: &Net, login: &gmail::Login) {
+    if let Err(e) = gmail::revoke(net, login).await {
+        say(
+            YELLOW,
+            &format!(
+                "⚠️  Google did not confirm that the access to {} was taken back: {e:#}\n   \
+                 Remove it at https://myaccount.google.com/permissions",
+                login.email
+            ),
+        );
+    }
+}
+
+async fn delete(net: &Net, addresses: &[Address], yes: bool) -> Result<()> {
     if addresses.is_empty() {
         say(YELLOW, "Nothing to delete");
         return Ok(());
@@ -467,7 +580,10 @@ fn delete(store: &Store, addresses: &[Address], yes: bool) -> Result<()> {
         }
     }
     for address in addresses {
-        store.delete(address)?;
+        if let Some(login) = net.store.gmail(address)? {
+            revoke_gmail(net, &login).await;
+        }
+        net.store.delete(address)?;
     }
     say(GREEN, &format!("✅ Deleted {}", names.join(", ")));
     Ok(())

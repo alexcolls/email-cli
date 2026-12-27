@@ -84,25 +84,8 @@ impl Draft<'_> {
     /// `bridged` is set.
     pub fn seal(&self, keys: &Keys, receiver: PublicKey, bridged: bool) -> Result<Event> {
         let now = Timestamp::now();
-        let id = Keys::generate().public_key().to_hex();
-        let domain = self.from.rsplit('@').next().unwrap_or("nostr");
+        let (id, mime) = self.mime(now)?;
         let subject = clean_line(self.subject);
-        // Message-ID and Date are set here because the defaults would reveal
-        // the name of this computer.
-        let mut message = MessageBuilder::new()
-            .message_id(format!("{id}@{domain}"))
-            .date(Date::new(i64::try_from(now.as_secs())?))
-            .from(self.from)
-            .to(self.to)
-            .subject(subject.as_str())
-            .text_body(self.body);
-        if let Some(answered) = self.thread.last() {
-            message = message
-                .in_reply_to(answered.as_str())
-                .references(self.thread);
-        }
-        let mime = message.write_to_string()?;
-
         let mut tags = vec![
             Tag::custom("p", [receiver.to_hex()]),
             Tag::custom("email-id", [id]),
@@ -125,6 +108,28 @@ impl Draft<'_> {
         );
         Ok(GiftWrapBuilder::new(receiver, rumor).finalize(keys)?)
     }
+
+    /// The message as RFC 2822 text, and the local part of its Message-ID.
+    pub fn mime(&self, now: Timestamp) -> Result<(String, String)> {
+        let id = Keys::generate().public_key().to_hex();
+        let domain = self.from.rsplit('@').next().unwrap_or("nostr");
+        let subject = clean_line(self.subject);
+        // Message-ID and Date are set here because the defaults would reveal
+        // the name of this computer.
+        let mut message = MessageBuilder::new()
+            .message_id(format!("{id}@{domain}"))
+            .date(Date::new(i64::try_from(now.as_secs())?))
+            .from(self.from)
+            .to(self.to)
+            .subject(subject.as_str())
+            .text_body(self.body);
+        if let Some(answered) = self.thread.last() {
+            message = message
+                .in_reply_to(answered.as_str())
+                .references(self.thread);
+        }
+        Ok((id, message.write_to_string()?))
+    }
 }
 
 /// Where the answer to a message goes, and what ties it to the original.
@@ -142,19 +147,22 @@ impl Reply {
             "this message is not downloaded yet, run: email inbox"
         );
         let view = View::new(mail, bridges);
-        if let Some(warning) = view.warning {
+        if let (Some(warning), Some(signer)) = (view.warning, mail.sender) {
             // The answer would go to the key that signed, not to whom the
             // message claims to be from.
             bail!(
                 "not answered: this message {warning}. To write to whoever signed it, use: \
                  email send {}@nostr",
-                npub(&mail.sender)
+                npub(&signer)
             );
         }
         let parsed = MessageParser::default()
             .parse(mail.mime.as_bytes())
             .unwrap_or_default();
-        let to = if bridges.contains_key(&mail.sender) {
+        let to = if let Some(key) = mail.sender.filter(|k| !bridges.contains_key(k)) {
+            Recipient::Native(key)
+        } else {
+            // Ordinary email, from a bridge or from Gmail.
             let first = |list: Option<mail_parser::AddressList<'_>>| {
                 list?.first()?.address().map(str::to_owned)
             };
@@ -163,8 +171,6 @@ impl Reply {
                 .or_else(|| mail.tag("mail-from").map(str::to_owned))
                 .context("this message does not say who to answer")?
                 .parse()?
-        } else {
-            Recipient::Native(mail.sender)
         };
 
         // These are written into headers as they are, so let nothing through
@@ -208,7 +214,7 @@ pub fn open(keys: &Keys, wrap: &Event) -> Result<Mail> {
         bail!("not an email");
     }
     Ok(Mail {
-        sender: gift.sender,
+        sender: Some(gift.sender),
         sent: gift.rumor.created_at.as_secs(),
         tags: gift
             .rumor
@@ -246,12 +252,17 @@ impl View {
             _ => address,
         };
 
-        let signer = npub(&mail.sender);
         let claimed = header(parsed.from());
+        let Some(sender) = mail.sender else {
+            // Gmail checked where it came from, as it does in its own inbox.
+            let from = format!("{} (via Gmail)", claimed.map(full).unwrap_or_default());
+            return Self::finish(mail, &parsed, from, None, header(parsed.to()).map(full));
+        };
+        let signer = npub(&sender);
         let envelope = mail.tag("mail-from").map(clean_line);
         // The From header is only text. What is proven is the key that signed,
         // so show that, unless it belongs to a bridge the user relies on.
-        let (from, warning) = match (bridges.get(&mail.sender), envelope, claimed) {
+        let (from, warning) = match (bridges.get(&sender), envelope, claimed) {
             (Some(domain), envelope, claimed) => {
                 let who = claimed.map(full).or(envelope).unwrap_or_default();
                 (format!("{who} (via {domain})"), None)
@@ -273,7 +284,16 @@ impl View {
             }
             (None, None, _) => (format!("{signer}@nostr"), None),
         };
+        Self::finish(mail, &parsed, from, warning, header(parsed.to()).map(full))
+    }
 
+    fn finish(
+        mail: &Mail,
+        parsed: &mail_parser::Message<'_>,
+        from: String,
+        warning: Option<String>,
+        to: Option<String>,
+    ) -> Self {
         let mut body = if mail.is_pending() {
             "[This large message could not be downloaded yet. It is tried again on every inbox.]"
                 .to_owned()
@@ -287,7 +307,7 @@ impl View {
 
         Self {
             from,
-            to: header(parsed.to()).map(full).unwrap_or_default(),
+            to: to.unwrap_or_default(),
             subject: parsed
                 .subject()
                 .or_else(|| mail.tag("subject"))
@@ -333,7 +353,7 @@ mod tests {
 
     fn mail(sender: PublicKey, mime: &str) -> Mail {
         Mail {
-            sender,
+            sender: Some(sender),
             sent: 0,
             tags: Vec::new(),
             mime: mime.replace('\n', "\r\n"),

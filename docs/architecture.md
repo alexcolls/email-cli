@@ -19,6 +19,7 @@ disk, does its work and exits. Only `email serve` keeps running.
 | File | Responsibility |
 |------|----------------|
 | `src/main.rs` | Commands, prompts and output |
+| `src/gmail.rs` | Gmail: Google's login for desktop programs, the inbox and sending |
 | `src/mail.rs` | Addresses, composing, encrypting, decrypting, sender checks and safe display |
 | `src/net.rs` | Relays, delivery, synchronization, bridge lookup and large messages |
 | `src/serve.rs` | Direct delivery: the local relay and its Tor process |
@@ -123,6 +124,7 @@ mode 700 and files with mode 600.
 | `mail/<public key>/last_sync` | Time of the last complete download |
 | `outbox/<message>.json` | An encrypted message that waits to be sent |
 | `bridges/<domain>` | Saved key of a bridge |
+| `gmail/<public key>` | Gmail address and refresh token of a linked account |
 | `tor/<public key>/` | Tor's data and the private key of the onion address |
 | `.env` | Settings, if you created the file |
 
@@ -153,10 +155,11 @@ cargo test --locked
 
 The tests in `tests/cli.rs` run the built command against a relay on the same computer, each with
 its own data folder. They cover delivery, privacy towards the relay, forged senders, the outbox,
-bridge tags, relays with a login, and invalid input. Unit tests cover the encryption of large
+bridge tags, relays with a login, invalid input, and Gmail against a stand-in for Google
+(`EMAIL_GOOGLE_API`, a test-only setting). Unit tests cover the encryption of large
 messages, the rules of the direct delivery relay, and the TLS setup.
 
-Real relays, Tor and bridges are not part of the automated tests. After a change to `src/net.rs` or
+Real relays, Tor, bridges and Google are not part of the automated tests. After a change to `src/net.rs` or
 `src/serve.rs`, also send a message between two test addresses, using a separate `EMAIL_DIR` for
 each.
 
