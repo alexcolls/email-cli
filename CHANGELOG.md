@@ -5,6 +5,24 @@ All notable changes to Email CLI will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-27
+
+Pre-release. Adds an inbox on the full screen, and an option to leave Gmail out.
+
+Linking Gmail has been tested against a stand-in for Google's servers, not against Google itself.
+macOS has not been tested, and the code has not had an independent security audit.
+
+### Added
+- `email` alone opens an inbox on the full screen. It shows saved mail at once and looks for new
+  mail every 60 seconds, with keys to read, write, reply, change address and link Gmail
+- `--no-gmail` leaves Gmail out of any command: its mail is not fetched, shown or answered, and
+  nothing is sent through it. `email mcp --no-gmail` keeps it from AI agents
+- `--dry-run` for `email send` and `email reply` shows who a message would go to, and how, without
+  sending it
+
+### Changed
+- `email` without a command shows its help only where there is no terminal. It still exits with 2
+
 ## [0.3.0] - 2026-12-27
 
 Pre-release. Adds replies, a linked Gmail account as an alternative to the bridge, and a server
