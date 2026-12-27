@@ -2,6 +2,7 @@
 
 mod mail;
 mod net;
+mod serve;
 mod store;
 
 use std::io::{IsTerminal, Read, Write, stderr, stdin, stdout};
@@ -57,6 +58,12 @@ enum Command {
     Use { address: String },
     /// Show the current address
     Current,
+    /// Receive directly over Tor while this runs
+    Serve {
+        /// Take mail only while this runs, never through public relays
+        #[arg(long)]
+        direct_only: bool,
+    },
     /// Print the private key of an address, to back it up
     Export { address: Option<String> },
     /// Delete an address, its private key and its mail
@@ -106,6 +113,10 @@ async fn run(command: Command) -> Result<()> {
         Command::Current => {
             show(&net, &net.store.find(None)?);
             Ok(())
+        }
+        Command::Serve { direct_only } => {
+            let address = net.store.find(None)?;
+            serve::run(net, address, direct_only).await
         }
         Command::Export { address } => export(&net.store, address.as_deref()),
         Command::Delete { address, yes } => {
