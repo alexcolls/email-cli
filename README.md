@@ -3,7 +3,7 @@
 Email from the command line, without an email provider.
 
 [![Version](https://img.shields.io/badge/version-0.1.0-blue.svg)](CHANGELOG.md)
-[![License](https://img.shields.io/badge/license-MIT-green.svg)](#license)
+[![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 Your address is a key pair that you create on your own computer, such as `npub1...@nostr`.
 Nobody issues it, so nobody can suspend it or take it away. Messages are encrypted for the
@@ -126,4 +126,4 @@ and add a test for any change in behavior. Please report security problems
 
 ## License
 
-MIT
+[MIT](LICENSE)
