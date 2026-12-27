@@ -1,294 +1,129 @@
-# 📧 Email CLI - Temporary Email Manager
+# Email CLI
 
-A powerful command-line tool for creating and managing temporary/disposable email addresses.
+Email from the command line, without an email provider.
 
 [![Version](https://img.shields.io/badge/version-0.1.0-blue.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](#license)
 
+Your address is a key pair that you create on your own computer, such as `npub1...@nostr`.
+Nobody issues it, so nobody can suspend it or take it away. Messages are encrypted for the
+recipient, signed by the sender, and carried by independent servers that cannot read them.
+
+> **Status:** early version. Mail between `npub` addresses and direct delivery over Tor have
+> been tested on the public network. Exchange with ordinary email, such as Gmail, has not been
+> tested end to end yet. The code has not had an independent security audit.
+
 ## Features
 
-✨ **Create temporary email addresses** - Generate random or custom email names  
-📬 **Check inbox** - View received emails in real-time  
-📖 **Read emails** - Read full email content from the terminal  
-📤 **Send emails** - Send emails using your own SMTP account (optional)  
-📋 **Manage multiple emails** - Store and switch between multiple temporary addresses  
-🗑️ **Delete emails** - Clean up your email list  
-🎨 **Colorful interface** - Easy-to-read colored output
+- **No account.** Create as many addresses as you like, with no sign-up.
+- **End-to-end encryption** between `npub` addresses.
+- **Verified senders.** The sender shown is the key that signed the message. Forged `From`
+  headers are flagged.
+- **Several relays at once.** Mail still arrives if one of them is down.
+- **Direct delivery.** Receive mail straight on your computer, through a Tor onion address.
+- **Bridge to ordinary email,** for people who do not use Nostr.
+- **Outbox.** Mail that cannot be delivered yet is kept and tried again.
+
+## How it works
+
+Email CLI uses the [Nostr Mail](https://nogringo.github.io/nostr-mail/protocol) format: a
+standard email message, encrypted, signed and sent through [Nostr](https://nostr.com) relays.
+
+```mermaid
+flowchart LR
+    S["Sender"] -->|"encrypted"| R["Relays"] -->|"encrypted"| N["npub recipient"]
+    S -->|"encrypted, over Tor"| N
+    S -->|"encrypted"| B["Bridge"] -->|"readable"| G["Gmail and others"]
+```
+
+| Route | When it is used | Who can read the message |
+|-------|-----------------|--------------------------|
+| Relays | By default | Only the recipient |
+| Direct, over Tor | The recipient runs `email serve` and you have set `TOR_SOCKS` | Only the recipient |
+| Bridge | The recipient has an ordinary email address | The bridge and the recipient's email provider |
+
+Mail that goes through a bridge is neither private nor decentralized. [SECURITY.md](SECURITY.md)
+explains what each party can see.
 
 ## Installation
 
-1. Clone or copy the repository:
+You need:
+
+- Linux. The installer also supports macOS, but this has not been tested.
+- [Rust](https://rustup.rs) 1.98 or newer, and a C compiler.
+- Optional: Tor, to receive mail directly or hide your IP address.
+
 ```bash
-cd ~/labs
-git clone <repo-url> email-cli
+git clone https://github.com/alexcolls/email-cli.git
 cd email-cli
-```
-
-2. Make the script executable (already done):
-```bash
-chmod +x tempmail
-```
-
-3. Run the install script:
-```bash
 ./install.sh
 ```
 
-Or manually add to PATH:
-```bash
-sudo ln -s /home/kali/labs/email-cli/email /usr/local/bin/email
+The first build takes a few minutes. The command is installed as `~/.local/bin/email`.
+
+To update, run `git pull` and then `./install.sh` again. To uninstall, delete
+`~/.local/bin/email`. Your keys and mail stay in `~/.config/email-cli` until you delete them.
+
+## Quick start
+
+Create an address. The name is only for you:
+
+```console
+$ email create work
+✅ Address created
+📧 work
+   npub1rct0...jkc2dd@nostr
+   npub1rct0...jkc2dd@uid.ovh (for ordinary email)
+💾 Only this computer has its private key. Back it up with: email export
 ```
 
-Or add an alias to your `.zshrc`:
+Send a message, and check for replies:
+
 ```bash
-echo "alias email='/home/kali/labs/email-cli/email'" >> ~/.zshrc
-source ~/.zshrc
-```
-
-### Optional: Enable Email Sending
-
-To send emails (not just receive), you need to configure SMTP:
-
-1. Copy the sample config:
-```bash
-cp .env.sample ~/.config/tempmail/.env
-```
-
-2. Edit the config file:
-```bash
-nano ~/.config/tempmail/.env
-```
-
-3. Choose one of these **FREE** options:
-
-**Option 1: Gmail (Easiest)**
-- Go to: https://myaccount.google.com/apppasswords
-- Generate an App Password (16 characters)
-- Use these settings:
-  ```
-  SMTP_HOST=smtp.gmail.com
-  SMTP_PORT=587
-  SMTP_USER=your-gmail@gmail.com
-  SMTP_PASS=your-16-char-app-password
-  FROM_NAME=Your Name
-  ```
-
-**Option 2: Outlook/Hotmail (Free)**
-  ```
-  SMTP_HOST=smtp-mail.outlook.com
-  SMTP_PORT=587
-  SMTP_USER=your-email@outlook.com
-  SMTP_PASS=your-password
-  FROM_NAME=Your Name
-  ```
-
-**Option 3: SendGrid (100 emails/day free)**
-- Sign up at: https://sendgrid.com
-- Create an API Key
-- Use:
-  ```
-  SMTP_HOST=smtp.sendgrid.net
-  SMTP_PORT=587
-  SMTP_USER=apikey
-  SMTP_PASS=your-sendgrid-api-key
-  FROM_NAME=Your Name
-  ```
-
-**That's it!** Now you can send emails with `email send`
-
-## Usage
-
-### Create a new temporary email
-```bash
-email create
-```
-
-You'll be prompted to enter a custom name or press Enter for a random one.
-
-### List all your emails
-```bash
-email list
-```
-
-### Check inbox
-```bash
+email send npub1...@nostr "Lunch" "Is Friday good?"
 email inbox
+email read 25307de3
 ```
 
-Or check a specific email:
+**Back up your address.** Nobody can reset it for you: if you lose the private key, the address
+and its mail are gone. See [Backup and restore](docs/usage.md#backup-and-restore).
+
+## Documentation
+
+| Document | Contents |
+|----------|----------|
+| [User guide](docs/usage.md) | All commands, settings, backups, Tor, scripting and troubleshooting |
+| [Security](SECURITY.md) | What is protected, what is not, and how to report a vulnerability |
+| [Architecture](docs/architecture.md) | Message format, delivery, storage and code layout |
+| [Changelog](CHANGELOG.md) | Version history |
+
+## Limitations
+
+- Messages are plain text, up to about 32 KB. Attachments cannot be sent, and received ones are
+  only counted.
+- Sent messages are not kept.
+- There is no spam filter.
+- An exported key cannot be imported again yet. Back up the data folder instead.
+- Relays do not promise to store mail forever, so check your inbox regularly.
+
+## Development
+
 ```bash
-email inbox user@domain.com
+cargo build --locked
+cargo test --locked
+cargo clippy --all-targets --locked
+cargo fmt --check
 ```
 
-### Read a specific email
-```bash
-email read <email-id>
-```
-
-### Send an email (if SMTP configured)
-
-**Interactive mode:**
-```bash
-email send
-```
-You'll be prompted for recipient, subject, and body.
-
-**Quick send:**
-```bash
-email send friend@example.com "Hello!" "How are you?"
-```
-
-**Multi-line body:**
-```bash
-email send friend@example.com "My Subject"
-# Then type your message and press Ctrl+D when done
-```
-
-### Set current email
-```bash
-email use user@domain.com
-# Or use partial match:
-email use user
-```
-
-### Show current email
-```bash
-email current
-```
-
-### Delete an email from your list
-```bash
-email delete user@domain.com
-```
-
-### Clear all emails
-```bash
-email clear
-```
-
-## Commands Reference
-
-| Command | Alias | Description |
-|---------|-------|-------------|
-| `create` | - | Create a new temporary email |
-| `list` | `ls` | List all stored emails |
-| `inbox` | `check` | Check inbox for messages |
-| `read` | `show` | Read a specific email by ID |
-| `send` | `compose` | Send an email (requires SMTP config) |
-| `use` | `set` | Set an email as current (supports partial match) |
-| `current` | - | Show current active email |
-| `delete` | `del`, `rm` | Delete email from list |
-| `clear` | - | Delete all emails |
-| `help` | `-h`, `--help` | Show help message |
-
-## Examples
-
-**Create a custom email:**
-```bash
-$ email create
-Enter email name (leave empty for random): mytest123
-✅ Email created successfully!
-📧 Email: mytest123@1secmail.com
-```
-
-**Check your inbox:**
-```bash
-$ email inbox
-📬 Checking inbox for: mytest123@1secmail.com
-
-📨 Found 2 message(s):
-
-ID: 12345
-From: noreply@example.com
-Subject: Welcome!
-Date: 2025-10-01 17:00:00
----
-```
-
-**Read an email:**
-```bash
-$ email read 12345
-📖 Reading email ID: 12345 from mytest123@1secmail.com
-
-From: noreply@example.com
-To: mytest123@1secmail.com
-Subject: Welcome!
-Date: 2025-10-01 17:00:00
-
-Hello! Welcome to our service...
-```
-
-**Send an email:**
-```bash
-$ email send friend@example.com "Quick hello" "Just testing!"
-📤 Sending email...
-✅ Email sent successfully!
-   To: friend@example.com
-   Subject: Quick hello
-```
-
-## How It Works
-
-The tool uses the [1secmail.com](https://www.1secmail.com/) API to create temporary email addresses.
-
-**Receiving emails:**
-- ⏱️ Temporary addresses that will expire
-- 🆓 Completely free
-- 🔓 No registration required
-- 📨 Receive emails instantly
-
-**Sending emails (optional):**
-- 📤 Uses your own SMTP account (Gmail, Outlook, SendGrid, etc.)
-- 🆓 Free tier available on all major providers
-- 🔒 Your credentials stored locally in `~/.config/tempmail/.env`
-- ✉️ Emails sent from your real address (temp email in Reply-To)
-
-## Data Storage
-
-All data is stored locally in `~/.config/tempmail/`:
-- `emails.json` - List of your temporary emails
-- `current_email` - Currently active email
-- `.env` - SMTP credentials (optional, for sending)
-
-## Requirements
-
-**Core requirements:**
-- `bash` (version 4.0+)
-- `curl` (for API requests)
-- `jq` (for JSON parsing)
-
-**For sending emails (optional):**
-- `python3` (usually pre-installed)
-
-Install requirements on Kali Linux:
-```bash
-sudo apt-get install curl jq python3
-```
-
-## Notes
-
-⚠️ **Important:**
-- Temporary emails may be deleted by the service
-- No guarantees on email delivery or storage
-- Sending requires your own SMTP account (optional)
-- Best for testing, signups, and temporary needs
-- Not suitable for important communications
-- SMTP credentials are stored locally and never shared
-
-## Version
-
-Current version: **0.1.0**
-
-See [CHANGELOG.md](CHANGELOG.md) for detailed version history and release notes.
-
-## License
-
-Free to use and modify.
+The tests run the real command against a relay on your own computer and need no internet
+connection. [Architecture](docs/architecture.md) describes the code.
 
 ## Contributing
 
-Feel free to submit issues or pull requests!
+Issues and pull requests are welcome. Before opening a pull request, run the four commands above
+and add a test for any change in behavior. Please report security problems
+[privately](SECURITY.md#reporting-a-vulnerability), not in an issue.
 
----
+## License
 
-Made with ❤️ for quick and easy temporary email management
+MIT

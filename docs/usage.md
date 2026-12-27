@@ -1,0 +1,263 @@
+# User guide
+
+- [Commands](#commands)
+- [Addresses](#addresses)
+- [Backup and restore](#backup-and-restore)
+- [Sending mail](#sending-mail)
+- [Reading mail](#reading-mail)
+- [Ordinary email](#ordinary-email)
+- [Using Tor](#using-tor)
+- [Settings](#settings)
+- [Scripting](#scripting)
+- [Troubleshooting](#troubleshooting)
+
+## Commands
+
+| Command | Alias | Description |
+|---------|-------|-------------|
+| `email create [NAME]` | | Create an address and make it the current one |
+| `email list` | `ls` | List your addresses. `➤` marks the current one |
+| `email use <ADDRESS>` | `set` | Choose the current address |
+| `email current` | | Show the current address |
+| `email inbox [ADDRESS]` | `check` | Download new mail and list all messages |
+| `email read <ID> [ADDRESS]` | `show` | Read a message |
+| `email send [TO] [SUBJECT] [BODY]` | `compose` | Send a message from the current address |
+| `email serve [--direct-only]` | | Receive mail directly over Tor while it runs |
+| `email export [ADDRESS]` | | Print the private key of an address |
+| `email delete <ADDRESS> [--yes]` | `del`, `rm` | Delete an address, its key and its mail |
+| `email clear [--yes]` | | Delete all addresses, keys and mail |
+
+`email help <COMMAND>` shows the details of a command. Where `[ADDRESS]` is optional, the current
+address is used.
+
+## Addresses
+
+An address has two parts:
+
+- **The public key,** `npub1...@nostr`. This is what you give to others.
+- **A name,** such as `work`. Only you see it. It can contain letters, digits and `. _ - +`.
+
+`email create` asks for a name if you leave it out. Press Enter to get a random one.
+
+Commands that take an address accept its name, or any part of its name or `npub`. If several
+addresses match, the command lists them and does nothing.
+
+```bash
+email use work
+email inbox personal
+```
+
+`email delete` and `email clear` ask you to type `yes` first. They delete the data on your
+computer. Encrypted copies may remain on relays, but without the key nobody can read them.
+
+## Backup and restore
+
+Your private key exists only on your computer. There is no password reset.
+
+**Back up everything** by copying the data folder. It holds your keys, received mail and
+settings. Stop `email serve` first if it is running.
+
+```bash
+tar -czf email-backup.tar.gz -C ~/.config email-cli
+```
+
+**Restore** it on a computer that has no Email CLI data yet:
+
+```bash
+mkdir -p ~/.config
+tar -xzf email-backup.tar.gz -C ~/.config
+```
+
+The backup is not encrypted. Anyone who opens it can read your mail and write as you, so keep it
+somewhere safe.
+
+`email export` prints only the private key, as an `nsec1...` text that other Nostr apps
+understand. Email CLI cannot import it yet, so it does not replace a copy of the folder.
+
+## Sending mail
+
+Give everything at once, or leave parts out and the command asks for them:
+
+```bash
+email send npub1...@nostr "Subject" "Message"
+email send npub1...@nostr "Subject"      # type the message, then press Ctrl+D
+email send
+```
+
+The message can also come from another program or a file:
+
+```bash
+email send npub1...@nostr "Report" < report.txt
+```
+
+Messages are plain text. The limit is about 32 KB, including headers.
+
+The output tells you what happened:
+
+| Output | Meaning |
+|--------|---------|
+| `encrypted and stored on 3 relay(s)` | It waits on the recipient's relays until they check their mail |
+| `delivered straight to the recipient` | It is on the recipient's computer |
+| `handed to the bridge` | The bridge's relays have it. This does not confirm that it reached the final inbox |
+| `Not sent yet` | It is in your outbox |
+| `refused, not sent` | Every relay rejected it. It is not kept |
+
+**Outbox.** Mail that cannot be delivered is tried again on every `email inbox` and `email send`,
+and every minute while `email serve` runs. The outbox is shared by all your addresses.
+
+## Reading mail
+
+```console
+$ email inbox
+📬 Checking mail for work
+📨 1 message(s), 1 new
+
+ID: 25307de3
+From: npub1rct0...jkc2dd@nostr
+Subject: Lunch
+Date: 2026-12-27 16:02 UTC
+---
+$ email read 25307de3
+```
+
+The first characters of an ID are enough, as long as only one message matches. `email read` works
+without an internet connection. Times are in UTC, and the sender's computer sets them.
+
+Messages in HTML are shown as text. Attachments are only counted. Messages too large to travel
+through relays are downloaded separately, up to 64 MB, and tried again on the next
+`email inbox` if that fails.
+
+### Sender warnings
+
+`From` shows the key that signed the message. A warning appears when the message claims
+something else:
+
+| Warning | Meaning |
+|---------|---------|
+| `says it is from ..., which is not verified` | The sender wrote an address into the message that does not match their key |
+| `claims to be from ... through a bridge, but no bridge you use signed it` | It looks like ordinary email, but none of your bridges delivered it |
+
+Treat both as possible forgeries. Mail that your bridge delivered is shown as
+`name@example.com (via uid.ovh)`. This proves only that the bridge delivered it. Whether the
+original sender was checked is up to the bridge.
+
+## Ordinary email
+
+A bridge connects Nostr addresses with ordinary email. The default is `uid.ovh`, a public bridge
+run by a third party.
+
+> **The bridge can read and store every message that passes through it.** Do not use it for
+> anything confidential.
+
+- **To receive,** give people the address that ends in the bridge's domain, for example
+  `npub1...@uid.ovh`. `email current` shows it.
+- **To send,** use the ordinary address: `email send friend@example.com "Hi" "How are you?"`
+
+The bridge's operator may have to approve your address before it forwards your mail. Email CLI
+cannot see whether a bridge forwarded a message or dropped it.
+
+Exchange with ordinary email has not been tested end to end yet. Send yourself a test message
+before you rely on it.
+
+To use another bridge, set `BRIDGE_DOMAIN`. You can also run your own with
+[nostr-mail-server](https://github.com/nogringo/nostr-mail-server). For that you need at
+least a domain, a public IPv4 address and an open port 25.
+
+## Using Tor
+
+Install Tor first, for example with `sudo apt install tor`.
+
+### Hide your IP address
+
+Add this to your [settings](#settings):
+
+```ini
+TOR_SOCKS=127.0.0.1:9050
+```
+
+All connections now go through Tor. If Tor is not running, nothing is sent. This setting also lets
+you deliver directly to people who run `email serve`. The first connection to someone can take
+more than 30 seconds.
+
+### Receive mail directly
+
+```bash
+email serve
+```
+
+This publishes an onion address for your current address and saves mail as it arrives. It starts
+its own Tor process, so you do not need `TOR_SOCKS` for it. Leave it running, and press Ctrl+C to
+stop.
+
+Senders who use Tor deliver straight to your computer, and no relay stores the message. Everyone
+else still reaches you through your relays.
+
+### Receive only direct mail
+
+```bash
+email serve --direct-only
+```
+
+This removes the public relays from your address. It has three consequences:
+
+- Senders need Tor.
+- You have to be online. Otherwise the message waits in the sender's outbox.
+- Mail from a bridge no longer arrives.
+
+**Your address stays in this mode after you stop the command.** To use public relays again, run
+`email serve` once without `--direct-only`, wait until it says that it takes direct mail, and stop
+it with Ctrl+C.
+
+## Settings
+
+Email CLI works without any settings. To change something, copy the sample and edit the copy:
+
+```bash
+mkdir -pm 700 ~/.config/email-cli
+cp .env.sample ~/.config/email-cli/.env
+```
+
+| Setting | Default | Description |
+|---------|---------|-------------|
+| `RELAYS` | `wss://relay.primal.net` `wss://nos.lol` `wss://nostr.mom` | Relays that hold your mail until you read it. Use two to four, run by different people |
+| `DISCOVERY_RELAYS` | `wss://purplepag.es` `wss://indexer.coracle.social` `wss://relay.damus.io` | Where addresses announce their relays, and where others look them up |
+| `BRIDGE_DOMAIN` | `uid.ovh` | Bridge to ordinary email |
+| `TOR_SOCKS` | empty | Tor's SOCKS address and port, such as `127.0.0.1:9050`. Empty means no Tor |
+
+Separate relays with spaces or commas.
+
+An environment variable with the prefix `EMAIL_` overrides the file, for example
+`EMAIL_TOR_SOCKS=127.0.0.1:9050 email inbox`. There are two more variables:
+
+| Variable | Description |
+|----------|-------------|
+| `EMAIL_DIR` | Data folder to use instead of `~/.config/email-cli` |
+| `NO_COLOR` | Turns off colors |
+
+After you change `RELAYS`, run `email inbox` for each address. This announces the new relays and
+collects mail that is still waiting on the old ones.
+
+## Scripting
+
+- **Exit codes:** 0 for success, 1 for an error, 2 for wrong usage. A message that goes to the
+  outbox also counts as success. To tell the difference, look for `Not sent yet` in the output.
+- **Colors** appear only in a terminal.
+- **Confirmation:** `--yes` skips the question in `delete` and `clear`.
+- **Export:** `email export` prints the key to standard output and its notice to standard error,
+  so only the key ends up in a pipe or file.
+- **Separate data:** set `EMAIL_DIR` to keep a script's addresses apart from your own.
+
+## Troubleshooting
+
+| Problem | What to do |
+|---------|------------|
+| `email: command not found` | Open a new terminal, or check that `~/.local/bin` is in your `PATH` |
+| `Nobody can write to it yet` or `Nobody can write to you yet` | Your relays could not be announced. Check your connection and run `email inbox` |
+| `no relay is reachable` | Check your connection. If `TOR_SOCKS` is set, check that Tor is running |
+| `... is not reachable` in the inbox | One relay is down. The others still work, and it is checked again next time |
+| `the recipient has not published a mailbox yet` | The address is new or has never been online. Your message stays in the outbox |
+| `the recipient only takes direct mail` | Set `TOR_SOCKS` to reach them |
+| `the recipient is offline` | They only take direct mail. Your message stays in the outbox |
+| `the message is too large` | Shorten it to less than about 32 KB |
+| `the key of the bridge ... changed` | Someone may be impersonating the bridge. Ask its operator before you delete the saved key |
+| `cannot start tor` | Install Tor |
