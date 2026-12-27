@@ -228,7 +228,7 @@ This removes the public relays from your address. It has three consequences:
 
 **Your address stays in this mode after you stop the command.** To use public relays again, run
 `email serve` once without `--direct-only`, wait until it says that it takes direct mail, and stop
-it with Ctrl+C.
+it with Ctrl+C. Until then, `email inbox` reminds you.
 
 ## Settings
 

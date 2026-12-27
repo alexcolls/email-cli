@@ -219,6 +219,16 @@ async fn inbox(net: &Net, address: Option<&str>) -> Result<()> {
 
     // A mailbox list with an onion in it belongs to `email serve`.
     let is_served = address.mailbox.iter().any(|r| r.is_onion());
+    if is_served && address.mailbox.iter().all(|r| r.is_onion()) {
+        say(
+            YELLOW,
+            &format!(
+                "⚠️  {} only takes direct mail, while \"email serve --direct-only\" runs.\n   \
+                 To use relays again, run \"email serve\" once and stop it.",
+                address.name
+            ),
+        );
+    }
     let republish = async {
         if !is_served && address.mailbox != net.config.relays {
             net.publish_mailbox(&address, &net.config.relays).await?;

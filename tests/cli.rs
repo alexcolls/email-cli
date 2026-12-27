@@ -321,6 +321,23 @@ async fn exported_key_restores_the_address() {
 }
 
 #[tokio::test]
+async fn inbox_warns_while_only_direct_mail_arrives() {
+    let relay = free_relay().await;
+    let bob = User::new("bob", &relay.url().await).await;
+    let onion = format!("ws://{}.onion", "a".repeat(56));
+    let path = bob.dir.join("addresses.json");
+    let mut list: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let warning = "only takes direct mail";
+    assert!(!bob.ok(&["inbox"]).await.contains(warning));
+    for (mailbox, warns) in [(vec![&onion], true), (vec![&onion, &bob.relay], false)] {
+        list[0]["mailbox"] = serde_json::json!(mailbox);
+        std::fs::write(&path, list.to_string()).unwrap();
+        assert_eq!(bob.ok(&["inbox"]).await.contains(warning), warns);
+    }
+}
+
+#[tokio::test]
 async fn relays_that_require_a_login_work() {
     let relay = start(|| {
         LocalRelay::builder()
