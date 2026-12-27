@@ -715,6 +715,28 @@ async fn gmail_receives_and_sends_ordinary_email() {
             .contains("Hello from Gmail")
     );
 
+    // Left out, nothing of it shows, is answered or sends, on the command line or to an agent.
+    for (args, hidden) in [(&["list"][..], "gmail.test"), (&["inbox"], "Carol")] {
+        let shown = bob.ok(&[&["--no-gmail"], args].concat()).await;
+        assert!(!shown.contains(hidden), "{shown}");
+    }
+    for args in [
+        &["read", "18c0ffee"][..],
+        &["reply", "18c0ffee", "Thanks"],
+        &["send", "dave@example.com", "Plans", "Lunch?"],
+        &["gmail", "--unlink"],
+        &["delete", "bob", "--yes"],
+    ] {
+        let out = bob.run(&[&["--no-gmail"], args].concat()).await;
+        assert!(!out.status.success(), "{args:?}");
+    }
+    let (mut agent, _) = Agent::start(&bob, &["mcp", "--no-gmail"]).await;
+    let (ok, inbox) = agent.tool("check_inbox", json!({})).await;
+    assert!(ok && inbox.contains("No messages"), "{inbox}");
+    let (ok, _) = agent.tool("read_message", json!({"id": "18c0ffee"})).await;
+    assert!(!ok);
+    assert!(google.sent.lock().unwrap().is_empty());
+
     // Answers and ordinary mail leave through Gmail, not the bridge.
     let out = bob.ok(&["reply", "18c0ffee", "Thanks"]).await;
     assert!(out.contains("Sent from me@gmail.test"), "{out}");

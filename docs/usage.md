@@ -33,6 +33,9 @@
 | `email delete <ADDRESS> [--yes]` | `del`, `rm` | Delete an address, its key and its mail |
 | `email clear [--yes]` | | Delete all addresses, keys and mail |
 
+Every command except `gmail`, `delete` and `clear` takes `--no-gmail`. It leaves Gmail out: its mail is not fetched, shown or answered, and ordinary email goes through
+the bridge.
+
 `email help <COMMAND>` shows the details of a command. Where `[ADDRESS]` is optional, the current
 address is used.
 
@@ -375,6 +378,8 @@ If the app cannot find `email`, use its full path, which `command -v email` prin
 Agents cannot export keys, delete anything, link Gmail or run `email serve`. Each tool runs the
 `email` command with your settings and data folder. To give an agent addresses of its own, set
 `EMAIL_DIR` for it, for example `claude mcp add email -e EMAIL_DIR=$HOME/agent-mail -- email mcp`.
+
+To keep your Gmail from agents, register `email mcp --no-gmail` instead.
 
 > **Anyone can email you, and an agent that reads the message may follow instructions in it.**
 > Email CLI marks what senders wrote as untrusted, but that does not stop every agent. Have your

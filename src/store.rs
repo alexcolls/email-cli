@@ -85,22 +85,28 @@ pub struct Outgoing {
 #[derive(Debug, Clone)]
 pub struct Store {
     dir: PathBuf,
+    /// Leave Gmail out, as if no account were linked and none of its mail were here.
+    pub no_gmail: bool,
 }
 
 impl Store {
-    pub fn open() -> Result<Self> {
+    pub fn open(no_gmail: bool) -> Result<Self> {
         let dir = match std::env::var_os("EMAIL_DIR") {
             Some(dir) => PathBuf::from(dir),
             None => std::env::home_dir()
                 .context("no home directory")?
                 .join(".config/email-cli"),
         };
-        Self::at(&dir)
+        Ok(Self {
+            no_gmail,
+            ..Self::at(&dir)?
+        })
     }
 
     pub fn at(dir: &Path) -> Result<Self> {
         let store = Self {
             dir: dir.to_owned(),
+            no_gmail: false,
         };
         for sub in ["", "keys", "mail", "outbox", "bridges", "gmail"] {
             make_dir(&store.dir.join(sub))?;
@@ -239,6 +245,9 @@ impl Store {
 
     /// The Gmail account linked to `address`, if any.
     pub fn gmail(&self, address: &Address) -> Result<Option<Login>> {
+        if self.no_gmail {
+            return Ok(None);
+        }
         read_optional(&self.gmail_path(address))?
             .map(|json| serde_json::from_str(&json).context("the saved Gmail login is damaged"))
             .transpose()
@@ -357,6 +366,7 @@ impl Store {
             }
             let id = path.file_stem().unwrap_or_default().to_string_lossy();
             match serde_json::from_str::<Mail>(&json) {
+                Ok(mail) if self.no_gmail && mail.sender.is_none() => {}
                 Ok(mail) => mails.push((id.into_owned(), mail)),
                 Err(e) => eprintln!("skipping damaged file {}: {e}", path.display()),
             }

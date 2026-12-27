@@ -29,6 +29,9 @@ const BLUE: &str = "34";
 struct Cli {
     #[command(subcommand)]
     command: Command,
+    /// Leave Gmail out: its mail is not fetched, shown or answered, and nothing is sent through it
+    #[arg(long, global = true)]
+    no_gmail: bool,
 }
 
 #[derive(Subcommand)]
@@ -115,7 +118,8 @@ enum Command {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    match run(Cli::parse().command).await {
+    let Cli { command, no_gmail } = Cli::parse();
+    match run(command, no_gmail).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             let text = format!("❌ {e:#}");
@@ -125,11 +129,19 @@ async fn main() -> ExitCode {
     }
 }
 
-async fn run(command: Command) -> Result<()> {
+async fn run(command: Command, no_gmail: bool) -> Result<()> {
     if let Command::Mcp { read_only } = command {
-        return mcp::run(read_only).await;
+        return mcp::run(read_only, no_gmail).await;
     }
-    let store = Store::open()?;
+    let store = Store::open(no_gmail)?;
+    ensure!(
+        !no_gmail
+            || !matches!(
+                command,
+                Command::Gmail { .. } | Command::Delete { .. } | Command::Clear { .. }
+            ),
+        "--no-gmail does not go with this command, which links Gmail or takes its access back"
+    );
     let config = store.config()?;
     let net = Net::new(store, config);
     match command {
