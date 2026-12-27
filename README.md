@@ -2,6 +2,8 @@
 
 Email from the command line, without an email provider.
 
+**Website:** <https://alexcolls.github.io/email-cli/>
+
 [![Version](https://img.shields.io/badge/version-0.1.0-blue.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
