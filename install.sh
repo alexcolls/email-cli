@@ -103,23 +103,15 @@ detect_os() {
 detect_shell() {
     print_status "progress" "Detecting shell environment..."
     
-    if [ -n "$ZSH_VERSION" ]; then
-        SHELL_TYPE="zsh"
-    elif [ -n "$BASH_VERSION" ]; then
-        SHELL_TYPE="bash"
-    else
-        case "$SHELL" in
-            */zsh)
-                SHELL_TYPE="zsh"
-                ;;
-            */bash)
-                SHELL_TYPE="bash"
-                ;;
-            *)
-                SHELL_TYPE="bash"
-                ;;
-        esac
-    fi
+    # Not $BASH_VERSION: bash runs this script, whatever shell the user has
+    case "$SHELL" in
+        */zsh)
+            SHELL_TYPE="zsh"
+            ;;
+        *)
+            SHELL_TYPE="bash"
+            ;;
+    esac
     
     print_status "success" "Detected shell: $SHELL_TYPE"
     log_message "Detected shell: $SHELL_TYPE"
