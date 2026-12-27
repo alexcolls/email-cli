@@ -70,8 +70,16 @@ cd email-cli
 
 The first build takes a few minutes. The command is installed as `~/.local/bin/email`.
 
-To update, run `git pull` and then `./install.sh` again. To uninstall, delete
-`~/.local/bin/email`. Your keys and mail stay in `~/.config/email-cli` until you delete them.
+Or install it from [crates.io](https://crates.io/crates/nostr-email), where it is called
+`nostr-email`. The command is still `email`, in `~/.cargo/bin`:
+
+```bash
+cargo install nostr-email --locked
+```
+
+To update, run `git pull` and then `./install.sh` again, or run the `cargo install` command again.
+To uninstall, delete `~/.local/bin/email`, or run `cargo uninstall nostr-email`. Your keys and mail
+stay in `~/.config/email-cli` until you delete them.
 
 ## Quick start
 
