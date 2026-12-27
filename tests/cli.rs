@@ -288,6 +288,10 @@ async fn exported_key_restores_the_address() {
     alice.ok(&["send", &npub, "one", "before the move"]).await;
     let key = bob.ok(&["export"]).await;
 
+    // Relay lists are dated to the second, and of two with the same date a relay
+    // may keep either one.
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+
     // Another computer with other relays: it has to find the mail on the old one.
     let moved = User::empty(&new_url, &old_url);
     let out = moved.run_with(&["import", "bob"], &key).await;
@@ -302,8 +306,10 @@ async fn exported_key_restores_the_address() {
 
     // New mail must go to the relay of this computer.
     alice.ok(&["send", &npub, "two", "after the move"]).await;
-    assert!(moved.ok(&["inbox"]).await.contains("2 message(s), 1 new"));
-    assert!(bob.ok(&["inbox"]).await.contains("1 message(s), 1 new"));
+    let inbox = moved.ok(&["inbox"]).await;
+    assert!(inbox.contains("2 message(s), 1 new"), "{inbox}");
+    let inbox = bob.ok(&["inbox"]).await;
+    assert!(inbox.contains("1 message(s), 1 new"), "{inbox}");
 
     let again = moved.run_with(&["import", "copy"], &key).await;
     let errors = String::from_utf8_lossy(&again.stderr).into_owned();
@@ -318,6 +324,71 @@ async fn exported_key_restores_the_address() {
     let errors = String::from_utf8_lossy(&out.stderr).into_owned();
     assert!(errors.contains("looks like a private key"), "{errors}");
     assert_eq!(moved.ok(&["list"]).await.lines().count(), 1);
+}
+
+#[tokio::test]
+async fn reply_answers_the_signer_from_the_address_that_got_the_mail() {
+    let relay = free_relay().await;
+    let url = relay.url().await;
+    let (alice, bob) = tokio::join!(User::new("alice", &url), User::new("bob", &url));
+    let (alice_npub, bob_npub) = (alice.npub().await, bob.npub().await);
+    alice.ok(&["send", &bob_npub, "Lunch", "Friday?"]).await;
+    let id = |inbox: String| {
+        let line = inbox.lines().find_map(|l| l.strip_prefix("ID: "));
+        line.unwrap().to_owned()
+    };
+    let first = id(bob.ok(&["inbox"]).await);
+
+    // Another address is the current one now. It must not be the one to answer.
+    bob.ok(&["create", "other"]).await;
+    let out = bob.run_with(&["reply", &first], "Yes, at noon").await;
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{text}");
+    assert!(text.contains(&format!("To: {alice_npub}@nostr")), "{text}");
+    let answer = alice.read_only_message().await;
+    assert!(
+        answer.contains(&format!("From: {bob_npub}@nostr")),
+        "{answer}"
+    );
+    assert!(answer.contains("Subject: Re: Lunch\n") && answer.contains("Yes, at noon"));
+
+    // An answer to the answer does not pile up "Re:".
+    let second = id(alice.ok(&["inbox"]).await);
+    alice.ok(&["reply", &second, "Good"]).await;
+    let inbox = bob.ok(&["inbox", "bob"]).await;
+    assert!(inbox.contains("Subject: Re: Lunch\n") && !inbox.contains("Re: Re:"));
+
+    // Nothing is sent to whoever pretends to be someone else.
+    let mime = "From: boss@example.com\r\nSubject: urgent\r\n\r\npay";
+    let to = alice.keys().await.public_key();
+    let forged = email(&Keys::generate(), to, vec![], mime);
+    let forged_id = forged.id.to_hex();
+    relay.add_event(forged).await.unwrap();
+    alice.ok(&["inbox"]).await;
+    let out = alice.run(&["reply", &forged_id, "ok"]).await;
+    let errors = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success() && errors.contains("not answered"),
+        "{errors}"
+    );
+    assert!(!alice.run(&["reply", "zzzz", "ok"]).await.status.success());
+}
+
+#[tokio::test]
+async fn inbox_warns_while_only_direct_mail_arrives() {
+    let relay = free_relay().await;
+    let bob = User::new("bob", &relay.url().await).await;
+    let onion = format!("ws://{}.onion", "a".repeat(56));
+    let path = bob.dir.join("addresses.json");
+    let mut list: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let warning = "only takes direct mail";
+    assert!(!bob.ok(&["inbox"]).await.contains(warning));
+    for (mailbox, warns) in [(vec![&onion], true), (vec![&onion, &bob.relay], false)] {
+        list[0]["mailbox"] = serde_json::json!(mailbox);
+        std::fs::write(&path, list.to_string()).unwrap();
+        assert_eq!(bob.ok(&["inbox"]).await.contains(warning), warns);
+    }
 }
 
 #[tokio::test]

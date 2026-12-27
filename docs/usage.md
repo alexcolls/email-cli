@@ -23,6 +23,7 @@
 | `email inbox [ADDRESS]` | `check` | Download new mail and list all messages |
 | `email read <ID> [ADDRESS]` | `show` | Read a message |
 | `email send [TO] [SUBJECT] [BODY]` | `compose` | Send a message from the current address |
+| `email reply <ID> [BODY]` | | Answer a message, from the address that received it |
 | `email serve [--direct-only]` | | Receive mail directly over Tor while it runs |
 | `email export [ADDRESS]` | | Print the private key of an address |
 | `email delete <ADDRESS> [--yes]` | `del`, `rm` | Delete an address, its key and its mail |
@@ -113,6 +114,22 @@ email send npub1...@nostr "Report" < report.txt
 ```
 
 Messages are plain text. The limit is about 32 KB, including headers.
+
+### Replying
+
+```bash
+email reply 25307de3 "Yes, at noon"
+email reply 25307de3      # type the message, then press Ctrl+D
+```
+
+The answer goes to the key that signed the message, from the address that received it, even if
+another address is the current one. For mail from a bridge, it goes to the ordinary sender, or to
+their `Reply-To` address if they set one. The original text is not quoted.
+
+If the message has a [sender warning](#sender-warnings), `email reply` refuses, because the answer
+could go to an impostor.
+
+### Results
 
 The output tells you what happened:
 
@@ -228,7 +245,7 @@ This removes the public relays from your address. It has three consequences:
 
 **Your address stays in this mode after you stop the command.** To use public relays again, run
 `email serve` once without `--direct-only`, wait until it says that it takes direct mail, and stop
-it with Ctrl+C.
+it with Ctrl+C. Until then, `email inbox` reminds you.
 
 ## Settings
 
@@ -283,5 +300,6 @@ collects mail that is still waiting on the old ones.
 | `the recipient only takes direct mail` | Set `TOR_SOCKS` to reach them |
 | `the recipient is offline` | They only take direct mail. Your message stays in the outbox |
 | `the message is too large` | Shorten it to less than about 32 KB |
+| `not answered: this message ...` | The sender is not verified. Check who it is before you write to them |
 | `the key of the bridge ... changed` | Someone may be impersonating the bridge. Ask its operator before you delete the saved key |
 | `cannot start tor` | Install Tor |

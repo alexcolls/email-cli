@@ -235,6 +235,7 @@ mod tests {
             to: "b@nostr",
             subject: "direct",
             body: "hello",
+            thread: &[],
         };
         let accepted =
             async |event: &Event| !client.send_event(event).await.unwrap().success.is_empty();
