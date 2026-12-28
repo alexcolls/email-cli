@@ -1,6 +1,6 @@
 [package]
 name = "nostr-email"
-version = "0.4.0"
+version = "0.4.1"
 edition = "2024"
 rust-version = "1.98"
 description = "Decentralized email from the command line: encrypted mail between Nostr keys, Gmail when you want it, and an MCP server for AI agents"
