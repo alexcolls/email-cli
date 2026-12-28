@@ -5,6 +5,15 @@ All notable changes to Email CLI will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.1] - 2026-12-28
+
+Pre-release. The same program as 0.4.0, built with two dependencies that have been out for at least
+a week.
+
+### Changed
+- The full-screen inbox now uses `kasuari` 0.4.13 and `line-clipping` 0.3.8. In 0.4.0 they were
+  0.4.15 and 0.3.9, which had been out for less than a week
+
 ## [0.4.0] - 2026-12-28
 
 Pre-release. Adds an inbox on the full screen, and an option to leave Gmail out.
