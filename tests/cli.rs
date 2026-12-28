@@ -515,6 +515,11 @@ async fn bad_input_is_rejected_and_keys_are_private() {
     assert!(!alice.run(&["create", "alice"]).await.status.success());
     assert!(!alice.run(&["create", "../x"]).await.status.success());
 
+    // The inbox needs a terminal: in a script, no command is a mistake.
+    let out = alice.run(&[]).await;
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("Usage: email"));
+
     let mode = |p: PathBuf| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
     let key = alice.keys().await.public_key().to_hex();
     assert_eq!(mode(alice.dir.clone()), 0o700);
@@ -714,6 +719,51 @@ async fn gmail_receives_and_sends_ordinary_email() {
             .await
             .contains("Hello from Gmail")
     );
+
+    // A dry run says who it goes to, and how, and sends nothing.
+    let dry = |args: &'static [&'static str]| bob.ok(args);
+    let out = dry(&["reply", "18c0ffee", "Thanks", "--dry-run"]).await;
+    assert!(
+        out.contains("From: bob\nTo: carol.team@example.com\nSubject: Re: Hello\n")
+            && out.contains("Through: Gmail, from me@gmail.test"),
+        "{out}"
+    );
+    let to_dave = &[
+        "--no-gmail",
+        "send",
+        "--dry-run",
+        "dave@example.com",
+        "Plans",
+    ];
+    let out = dry(to_dave).await;
+    assert!(
+        out.contains("To: dave@example.com\nSubject: Plans\n")
+            && out.contains("the bridge bridge.invalid can read this message"),
+        "{out}"
+    );
+    assert!(google.sent.lock().unwrap().is_empty());
+
+    // Left out, nothing of it shows, is answered or sends, on the command line or to an agent.
+    for (args, hidden) in [(&["list"][..], "gmail.test"), (&["inbox"], "Carol")] {
+        let shown = bob.ok(&[&["--no-gmail"], args].concat()).await;
+        assert!(!shown.contains(hidden), "{shown}");
+    }
+    for args in [
+        &["read", "18c0ffee"][..],
+        &["reply", "18c0ffee", "Thanks"],
+        &["send", "dave@example.com", "Plans", "Lunch?"],
+        &["gmail", "--unlink"],
+        &["delete", "bob", "--yes"],
+    ] {
+        let out = bob.run(&[&["--no-gmail"], args].concat()).await;
+        assert!(!out.status.success(), "{args:?}");
+    }
+    let (mut agent, _) = Agent::start(&bob, &["mcp", "--no-gmail"]).await;
+    let (ok, inbox) = agent.tool("check_inbox", json!({})).await;
+    assert!(ok && inbox.contains("No messages"), "{inbox}");
+    let (ok, _) = agent.tool("read_message", json!({"id": "18c0ffee"})).await;
+    assert!(!ok);
+    assert!(google.sent.lock().unwrap().is_empty());
 
     // Answers and ordinary mail leave through Gmail, not the bridge.
     let out = bob.ok(&["reply", "18c0ffee", "Thanks"]).await;

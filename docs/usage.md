@@ -1,5 +1,6 @@
 # User guide
 
+- [Inbox screen](#inbox-screen)
 - [Commands](#commands)
 - [Addresses](#addresses)
 - [Backup and restore](#backup-and-restore)
@@ -13,6 +14,26 @@
 - [AI agents](#ai-agents)
 - [Troubleshooting](#troubleshooting)
 
+## Inbox screen
+
+`email` alone opens your inbox on the full screen. It shows the saved mail at once, and looks for
+new mail when it opens and every 60 seconds.
+
+| Key | What it does |
+|-----|--------------|
+| `↑` `↓` or `k` `j` | Move, or scroll the open message |
+| `Enter`, `Esc` | Open a message, go back |
+| `c`, `r` | Write a message, reply |
+| `n` | Show the next of your addresses |
+| `a` | Create an address |
+| `g` | [Link a Gmail account](#gmail) to the address shown |
+| `R` | Look for new mail now |
+| `?`, `q` | Show all keys, quit |
+
+`⚠` marks a message with a [sender warning](#sender-warnings). Mail that you write leaves from the
+address shown, even if another one is current. The screen runs the commands below, so writing and
+linking work as they do there.
+
 ## Commands
 
 | Command | Alias | Description |
@@ -24,14 +45,18 @@
 | `email current` | | Show the current address |
 | `email inbox [ADDRESS]` | `check` | Download new mail and list all messages |
 | `email read <ID> [ADDRESS]` | `show` | Read a message |
-| `email send [--from ADDRESS] [TO] [SUBJECT] [BODY]` | `compose` | Send a message, from the current address unless `--from` names another |
-| `email reply <ID> [BODY]` | | Answer a message, from the address that received it |
+| `email send [--from ADDRESS] [--dry-run] [TO] [SUBJECT] [BODY]` | `compose` | Send a message, from the current address unless `--from` names another |
+| `email reply <ID> [BODY] [--dry-run]` | | Answer a message, from the address that received it |
 | `email gmail [ADDRESS] [--unlink]` | | Link a Gmail account to an address, or unlink it |
 | `email serve [--direct-only]` | | Receive mail directly over Tor while it runs |
 | `email mcp [--read-only]` | | Let AI agents use email, see [AI agents](#ai-agents) |
 | `email export [ADDRESS]` | | Print the private key of an address |
 | `email delete <ADDRESS> [--yes]` | `del`, `rm` | Delete an address, its key and its mail |
 | `email clear [--yes]` | | Delete all addresses, keys and mail |
+
+Every command except `gmail`, `delete` and `clear` takes `--no-gmail`, and so does the inbox screen.
+It leaves Gmail out: its mail is not fetched, shown or answered, and ordinary email goes through
+the bridge.
 
 `email help <COMMAND>` shows the details of a command. Where `[ADDRESS]` is optional, the current
 address is used.
@@ -118,6 +143,9 @@ email send npub1...@nostr "Report" < report.txt
 ```
 
 Messages are plain text. The limit is about 32 KB, including headers.
+
+`--dry-run` shows who a message would go to, and whether a bridge or Gmail would carry it, without
+sending it. It works for `email reply` too.
 
 ### Replying
 
@@ -331,8 +359,9 @@ collects mail that is still waiting on the old ones.
 
 ## Scripting
 
-- **Exit codes:** 0 for success, 1 for an error, 2 for wrong usage. A message that goes to the
-  outbox also counts as success. To tell the difference, look for `Not sent yet` in the output.
+- **Exit codes:** 0 for success, 1 for an error, 2 for wrong usage, such as no command without a
+  terminal. A message that goes to the outbox also counts as success. To tell the difference, look
+  for `Not sent yet` in the output.
 - **Colors** appear only in a terminal.
 - **Confirmation:** `--yes` skips the question in `delete` and `clear`.
 - **Export:** `email export` prints the key to standard output and its notice to standard error,
@@ -375,6 +404,8 @@ If the app cannot find `email`, use its full path, which `command -v email` prin
 Agents cannot export keys, delete anything, link Gmail or run `email serve`. Each tool runs the
 `email` command with your settings and data folder. To give an agent addresses of its own, set
 `EMAIL_DIR` for it, for example `claude mcp add email -e EMAIL_DIR=$HOME/agent-mail -- email mcp`.
+
+To keep your Gmail from agents, register `email mcp --no-gmail` instead.
 
 > **Anyone can email you, and an agent that reads the message may follow instructions in it.**
 > Email CLI marks what senders wrote as untrusted, but that does not stop every agent. Have your

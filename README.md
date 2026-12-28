@@ -4,7 +4,7 @@ Email from the command line, without an email provider.
 
 **Website:** <https://alexcolls.github.io/email-cli/>
 
-[![Version](https://img.shields.io/badge/version-0.3.0-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.4.0-blue.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 Your address is a key pair that you create on your own computer, such as `npub1...@nostr`.
@@ -27,6 +27,7 @@ recipient, signed by the sender, and carried by independent servers that cannot 
 - **Bridge to ordinary email,** for people who do not use Nostr.
 - **Gmail, if you want it.** Link your Gmail account to read it here and send ordinary email from
   it, without a bridge.
+- **An inbox on the full screen.** Type `email` to read, write and reply without remembering IDs.
 - **For AI agents.** `email mcp` lets agents check, read and send mail through the Model Context
   Protocol.
 - **Outbox.** Mail that cannot be delivered yet is kept and tried again.

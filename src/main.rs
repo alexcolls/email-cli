@@ -6,12 +6,13 @@ mod mcp;
 mod net;
 mod serve;
 mod store;
+mod tui;
 
 use std::io::{IsTerminal, Read, Write, stderr, stdin, stdout};
 use std::process::{ExitCode, Stdio};
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, Parser, Subcommand};
 use nostr_sdk::prelude::{Keys, Timestamp, ToBech32};
 
 use crate::mail::{Draft, Recipient, Reply, View};
@@ -24,11 +25,16 @@ const YELLOW: &str = "33";
 const BLUE: &str = "34";
 
 /// Decentralized email. Your address is a key that only you hold.
+///
+/// Without a command, it opens your inbox on the full screen.
 #[derive(Parser)]
-#[command(name = "email", version, arg_required_else_help = true)]
+#[command(name = "email", version)]
 struct Cli {
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
+    /// Leave Gmail out: its mail is not fetched, shown or answered, and nothing is sent through it
+    #[arg(long, global = true)]
+    no_gmail: bool,
 }
 
 #[derive(Subcommand)]
@@ -62,6 +68,9 @@ enum Command {
         to: Option<String>,
         subject: Option<String>,
         body: Option<String>,
+        /// Show who it would go to, and how, without sending it
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Answer a message, from the address that received it
     Reply {
@@ -69,6 +78,9 @@ enum Command {
         id: String,
         /// Asked for if left out
         body: Option<String>,
+        /// Show who it would go to, and how, without sending it
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Choose the current address by name, or part of it
     #[command(alias = "set")]
@@ -115,7 +127,12 @@ enum Command {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    match run(Cli::parse().command).await {
+    let Cli { command, no_gmail } = Cli::parse();
+    if command.is_none() && !(stdin().is_terminal() && stdout().is_terminal()) {
+        eprint!("{}", Cli::command().render_help());
+        return ExitCode::from(2);
+    }
+    match run(command, no_gmail).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             let text = format!("❌ {e:#}");
@@ -125,11 +142,24 @@ async fn main() -> ExitCode {
     }
 }
 
-async fn run(command: Command) -> Result<()> {
-    if let Command::Mcp { read_only } = command {
-        return mcp::run(read_only).await;
+async fn run(command: Option<Command>, no_gmail: bool) -> Result<()> {
+    if let Some(Command::Mcp { read_only }) = command {
+        return mcp::run(read_only, no_gmail).await;
     }
-    let store = Store::open()?;
+    let store = Store::open(no_gmail)?;
+    let Some(command) = command else {
+        // Ctrl+C ends a command that the inbox runs, not the inbox.
+        tokio::spawn(async { while tokio::signal::ctrl_c().await.is_ok() {} });
+        return tokio::task::spawn_blocking(|| tui::run(store)).await?;
+    };
+    ensure!(
+        !no_gmail
+            || !matches!(
+                command,
+                Command::Gmail { .. } | Command::Delete { .. } | Command::Clear { .. }
+            ),
+        "--no-gmail does not go with this command, which links Gmail or takes its access back"
+    );
     let config = store.config()?;
     let net = Net::new(store, config);
     match command {
@@ -143,8 +173,12 @@ async fn run(command: Command) -> Result<()> {
             to,
             subject,
             body,
-        } => send(&net, from.as_deref(), to, subject, body).await,
-        Command::Reply { id, body } => reply(&net, &id, body).await,
+            dry_run,
+        } => {
+            let from = net.store.find(from.as_deref())?;
+            send(&net, &from, to, subject, body, dry_run).await
+        }
+        Command::Reply { id, body, dry_run } => reply(&net, &id, body, dry_run).await,
         Command::Use { address } => {
             let address = net.store.find(Some(&address))?;
             net.store.set_current(&address)?;
@@ -377,7 +411,25 @@ fn ask_body(body: Option<String>) -> Result<String> {
     Ok(body)
 }
 
-async fn reply(net: &Net, id: &str, body: Option<String>) -> Result<()> {
+/// How a message to `recipient` would go, for a dry run.
+fn show_route(net: &Net, address: &Address, recipient: &Recipient) -> Result<()> {
+    if let Recipient::Bridged(to) = recipient {
+        match net.store.gmail(address)? {
+            Some(login) => println!("Through: Gmail, from {}", login.email),
+            None => say(
+                YELLOW,
+                &format!(
+                    "⚠️  {to} is ordinary email: the bridge {} can read this message",
+                    net.config.bridge
+                ),
+            ),
+        }
+    }
+    say(BLUE, "Not sent: this is a dry run");
+    Ok(())
+}
+
+async fn reply(net: &Net, id: &str, body: Option<String>, dry_run: bool) -> Result<()> {
     // The current address may be another one than the one that got the message.
     let mut mails = Vec::new();
     for address in net.store.addresses()? {
@@ -390,6 +442,9 @@ async fn reply(net: &Net, id: &str, body: Option<String>) -> Result<()> {
     println!("From: {}", address.name);
     println!("To: {}", reply.to);
     println!("Subject: {}", reply.subject);
+    if dry_run {
+        return show_route(net, &address, &reply.to);
+    }
     let body = ask_body(body)?;
     post(
         net,
@@ -404,17 +459,23 @@ async fn reply(net: &Net, id: &str, body: Option<String>) -> Result<()> {
 
 async fn send(
     net: &Net,
-    from: Option<&str>,
+    address: &Address,
     to: Option<String>,
     subject: Option<String>,
     body: Option<String>,
+    dry_run: bool,
 ) -> Result<()> {
-    let address = net.store.find(from)?;
     let to = to.map_or_else(|| ask("To: "), Ok)?;
     let recipient: Recipient = to.parse()?;
     let subject = subject.map_or_else(|| ask("Subject: "), Ok)?;
+    if dry_run {
+        println!("From: {}", address.name);
+        println!("To: {recipient}");
+        println!("Subject: {}", mail::clean_line(&subject));
+        return show_route(net, address, &recipient);
+    }
     let body = ask_body(body)?;
-    post(net, &address, &recipient, &subject, &body, &[]).await
+    post(net, address, &recipient, &subject, &body, &[]).await
 }
 
 /// Send through Gmail when it is linked and the recipient uses ordinary
